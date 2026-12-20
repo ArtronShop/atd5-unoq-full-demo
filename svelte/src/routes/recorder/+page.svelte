@@ -2,6 +2,8 @@
 	import { onDestroy } from 'svelte';
 	import { Mic, Pause, Play, Square, Trash2, MicOff, X } from '@lucide/svelte';
 	import Header from '#lib/Header.svelte';
+	import Switch from '#lib/Switch.svelte';
+	import workletUrl from '../../lib/denoise-worklet.js?url';
 
 	type Phase = 'idle' | 'recording' | 'paused';
 	/** เสียงที่อัดเก็บเป็น ArrayBuffer ใน RAM ของเบราว์เซอร์เท่านั้น (ไม่เขียนไฟล์ลงเครื่อง) */
@@ -15,6 +17,14 @@
 	let clips = $state<Clip[]>([]);
 	let playingId = $state(0);
 	let pos = $state(0);
+	// ตัดเสียงรบกวนคงที่ด้วยซอฟต์แวร์ (denoise-worklet.js)  จำค่าที่ตั้งไว้ในเบราว์เซอร์
+	const LEVEL_NAMES = ['เบา', 'กลาง', 'แรง'];
+	let nrOn = $state(localStorage.getItem('atd5.nr') !== '0');
+	let nrLevel = $state(Number(localStorage.getItem('atd5.nrlevel') ?? 1) || 1);
+	$effect(() => {
+		localStorage.setItem('atd5.nr', nrOn ? '1' : '0');
+		localStorage.setItem('atd5.nrlevel', String(nrLevel));
+	});
 
 	let stream: MediaStream | null = null;
 	let rec: MediaRecorder | null = null;
@@ -62,11 +72,34 @@
 		ctx = new AudioContext();
 		analyser = ctx.createAnalyser();
 		analyser.fftSize = 1024;
-		ctx.createMediaStreamSource(stream).connect(analyser);
+		// สายเสียง: ไมค์ -> (กรองความถี่ต่ำ -> ตัดเสียงรบกวน) -> ตัวอัด และ -> กราฟระดับเสียง
+		let tail: AudioNode = ctx.createMediaStreamSource(stream);
+		if (nrOn) {
+			try {
+				await ctx.audioWorklet.addModule(workletUrl);
+				const hp = ctx.createBiquadFilter(); // ตัดเสียงทุ้มต่ำกว่า 70 Hz (ลมกระแทก เสียงสั่นสะเทือน)
+				hp.type = 'highpass';
+				hp.frequency.value = 70;
+				hp.Q.value = 0.7;
+				const dn = new AudioWorkletNode(ctx, 'atd5-denoise', {
+					outputChannelCount: [1],
+					channelCount: 1,
+					channelCountMode: 'explicit'
+				});
+				dn.port.postMessage(nrLevel);
+				tail.connect(hp).connect(dn);
+				tail = dn;
+			} catch {
+				error = 'ตัดเสียงรบกวนไม่ได้ จึงอัดแบบไม่กรอง';
+			}
+		}
+		const dest = ctx.createMediaStreamDestination();
+		tail.connect(dest);
+		tail.connect(analyser);
 
 		chunks = [];
 		saving = true;
-		rec = new MediaRecorder(stream);
+		rec = new MediaRecorder(dest.stream);
 		rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
 		const mine = rec;
 		rec.onstop = async () => {
@@ -168,6 +201,15 @@
 			</div>
 
 			{#if error}<div class="err"><MicOff size={32} />{error}</div>{/if}
+
+			<div class="nr">
+				<Switch checked={nrOn} label="ตัดเสียงรบกวน" onchange={(v) => (nrOn = v)} />
+				<div class="seg" class:off={!nrOn || phase !== 'idle'}>
+					{#each LEVEL_NAMES as n, i (i)}
+						<button class="btn" class:on={nrLevel === i} disabled={!nrOn || phase !== 'idle'} onclick={() => (nrLevel = i)}>{n}</button>
+					{/each}
+				</div>
+			</div>
 
 			<div class="ctrl">
 				{#if phase === 'idle'}
@@ -280,12 +322,34 @@
 		color: #fda4af;
 		font-size: 22px;
 	}
+	.nr {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		width: 100%;
+	}
+	.seg {
+		display: flex;
+		flex: 1;
+		gap: 6px;
+	}
+	.seg .btn {
+		flex: 1;
+		min-height: 88px;
+		padding: 0;
+	}
+	.seg .btn.on {
+		border-color: transparent;
+		background: var(--grad);
+		color: var(--ink);
+		font-weight: 600;
+	}
 	.ctrl {
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		gap: 28px;
-		min-height: 130px;
+		min-height: 110px;
 	}
 	.recbtn {
 		display: grid;

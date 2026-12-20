@@ -9,12 +9,23 @@ import threading
 import time
 
 WIDTH, HEIGHT, FPS = 800, 480, 25
+# ฟอร์แมต BGR: libcamera รุ่นบนบอร์ดนี้ (0.4.0, ISP ซอฟต์แวร์) ไม่รองรับ NV12 (not-negotiated) ที่ 640x480 ก็ใช้ไม่ได้
+# libcamera ไม่สนใจ framerate ใน caps (ได้ ~120 fps) จึงลดเฟรมด้วย videorate
 # gamma ของ GStreamer คือ out = in^(1/gamma): 1.67 เท่ากับ gamma 0.6 ในโค้ดเดิม
 PIPELINE = (
-    f"libcamerasrc ! video/x-raw,format=NV12,width={WIDTH},height={HEIGHT},framerate={FPS}/1 "
+    f"libcamerasrc ! video/x-raw,format=BGR,width={WIDTH},height={HEIGHT} "
+    f"! videorate drop-only=true ! video/x-raw,framerate={FPS}/1 "
     "! videoflip method=rotate-180 ! videoconvert ! videobalance saturation=1.3 "
     "! gamma gamma=1.67 ! videoconvert ! jpegenc quality=80 ! fdsink fd=1"
 )
+
+
+# โหมดแก้สีใน Python (เมื่อมี OpenCV): GStreamer ส่งภาพดิบ BGR ออกท่อ แล้ว colorfix.py แก้สี + เข้ารหัส JPEG
+RAW_PIPELINE = (
+    f"libcamerasrc ! video/x-raw,format=BGR,width={WIDTH},height={HEIGHT} "
+    f"! videorate drop-only=true ! video/x-raw,framerate={FPS}/1 ! fdsink fd=1"
+)
+FRAME_BYTES = WIDTH * HEIGHT * 3
 
 
 class Camera:
@@ -46,8 +57,17 @@ class Camera:
 
     def next_frame(self, last_seq, timeout=5):
         with self.cond:
-            self.cond.wait_for(lambda: self.seq != last_seq or self.proc is None, timeout)
+            self.cond.wait_for(
+                lambda: (self.frame is not None and self.seq != last_seq) or self.proc is None, timeout)
+            if self.proc is None:  # กล้องหยุดแล้ว ไม่ส่งเฟรมค้างซ้ำ
+                return self.seq, None
             return self.seq, self.frame
+
+    def shutdown(self):
+        """ปิดกล้องทันที (ใช้ตอนเซิร์ฟเวอร์ถูกสั่งหยุด ไม่ให้ gst-launch ค้างถือกล้องไว้)"""
+        with self.cond:
+            self.viewers = 0
+            self._stop()
 
     # --- ภายใน ---
     def _maybe_stop(self):
@@ -61,10 +81,12 @@ class Camera:
         if not shutil.which("gst-launch-1.0"):
             self.error = "ยังไม่ได้ติดตั้ง GStreamer (sudo apt install gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-libcamera)"
             return
+        import detect  # โหลดช้าบนบอร์ด จึงโหลดตอนเปิดกล้องครั้งแรก
+        raw = detect.available()  # มี OpenCV + numpy: แก้สีในโปรแกรมได้
         self.proc = subprocess.Popen(
-            ["gst-launch-1.0", "-q"] + PIPELINE.split(),
+            ["gst-launch-1.0", "-q"] + (RAW_PIPELINE if raw else PIPELINE).split(),
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
-        threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
+        threading.Thread(target=self._read_raw if raw else self._read, args=(self.proc,), daemon=True).start()
 
     def _stop(self):
         p, self.proc = self.proc, None
@@ -75,6 +97,41 @@ class Camera:
             except subprocess.TimeoutExpired:
                 p.kill()
         self.cond.notify_all()
+
+    def _publish(self, jpeg):
+        with self.cond:
+            self.frame = jpeg
+            self.seq += 1
+            self.cond.notify_all()
+
+    def _finish(self, proc):
+        err = (proc.stderr.read() or b"").decode("utf-8", "replace").strip()
+        with self.cond:
+            if self.proc is proc:  # จบเอง ไม่ใช่เราสั่งหยุด
+                self.proc = None
+                self.error = (err.splitlines()[-1] if err else "กล้องหยุดทำงาน")
+                self.cond.notify_all()
+
+    def _read_raw(self, proc):
+        """อ่านภาพดิบ BGR ทีละเฟรม (ขนาดคงที่) -> แก้สี -> JPEG"""
+        import cv2
+        from colorfix import ColorFix
+        import numpy as np
+        fix = ColorFix()
+        buf = bytearray()
+        while True:
+            chunk = proc.stdout.read(FRAME_BYTES - len(buf))
+            if not chunk:
+                break
+            buf += chunk
+            if len(buf) < FRAME_BYTES:
+                continue
+            frame = np.frombuffer(bytes(buf), np.uint8).reshape(HEIGHT, WIDTH, 3)
+            buf.clear()
+            ok, jpg = cv2.imencode(".jpg", fix(frame), [cv2.IMWRITE_JPEG_QUALITY, 80])
+            if ok:
+                self._publish(jpg.tobytes())
+        self._finish(proc)
 
     def _read(self, proc):
         buf = b""

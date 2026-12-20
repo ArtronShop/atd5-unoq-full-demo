@@ -1,7 +1,7 @@
 #!/bin/sh
-# เปิดเซิร์ฟเวอร์ ATD5 บนบอร์ดในพื้นหลัง  ใช้: ./run.sh   (เปลี่ยนพอร์ต: PORT=7001 ./run.sh)
+# เปิดเซิร์ฟเวอร์ ATD5 บนบอร์ดในพื้นหลัง  ใช้: ./run.sh   (เปลี่ยนพอร์ต: PORT=7778 ./run.sh)
 cd "$(dirname "$0")" || exit 1
-PORT="${PORT:-7000}"
+PORT="${PORT:-7777}"
 PIDFILE="/tmp/atd5-server-$PORT.pid"
 
 if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then

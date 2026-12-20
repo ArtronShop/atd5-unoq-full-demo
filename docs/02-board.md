@@ -60,7 +60,8 @@ echo start | sudo tee /sys/class/remoteproc/remoteproc1/state
 - IMX219 ที่ CAM0 (CSI) libcamera มองเห็น ภาพกลับหัว 180 องศา ให้พลิกในโปรแกรม เพราะให้เซนเซอร์พลิกเองแล้ว libcamera ใน App Lab เปิดกล้องไม่ได้
 - **ใช้กล้องได้ทีละโปรแกรม** ตอนตรวจ แอป `copy-of-face-detector-on-camera` รันอยู่ ใช้ทั้งกล้องและพอร์ต 7000 ต้องถามผู้ใช้ก่อนหยุด
 - ไม่มีไฟล์จูนสีของ IMX219 ภาพดิบจึงจางและเพี้ยน โค้ดแก้สีที่ผู้ใช้จูนแล้วอยู่ใน `reference/camera-face-detector-main.py` (ลบฐานสีดำ, สมดุลสีขาว, gamma 0.6, saturation 1.3, 800x480 25 fps) โค้ดนี้ใช้ API ของคอนเทนเนอร์ App Lab ตรงส่วนรับภาพ แต่ `fix_frame()` ยกไปใช้ได้ถ้ามี numpy + OpenCV
-- ต้องบังคับฟอร์แมต NV12 ไม่งั้น libcamera อาจให้ภาพขาวดำ (R8)
+- ต้องบังคับฟอร์แมต NV12 ไม่งั้น libcamera อาจให้ภาพขาวดำ (R8) (เฉพาะกรณีของ App Lab) **ตรวจบน GStreamer เมื่อ 20 ธ.ค. 2026: libcamera 0.4.0 บนบอร์ดนี้ negotiate NV12 ไม่ได้ (`not-negotiated`) ใช้ `video/x-raw,format=BGR,width=800,height=480` ได้ที่ ~120 fps เพราะ libcamera ไม่ฟัง framerate ใน caps ต้องลดเฟรมด้วย `videorate drop-only=true` 640x480 ใช้ไม่ได้**
+- แอปเราใช้ GStreamer ส่งภาพดิบ BGR 800x480 25 fps แล้วแก้สีด้วย `server/colorfix.py` (ยกจาก `fix_frame()` เดิม ต้องมี `python3-opencv`) ได้ ~26 fps ตรวจจับวัตถุ MobileNet-SSD ~320-370 ms ต่อภาพ (วัดบนบอร์ดจริง)
 - หน่วยความจำ CMA มี 32 MB (บอร์ดเก่า) 1080p แบบ 4 ไบต์ต่อพิกเซลจองไม่ได้
 - โมเดลตรวจใบหน้าใช้เวลาราว 110 ms ต่อเฟรม (จากคอมเมนต์ในโค้ดผู้ใช้) ส่งเฟรมเร็วกว่านั้นภาพจะหน่วง ให้แยกภาพสดออกจากการตรวจจับและทิ้งเฟรมเก่า
 - ตัวรันโมเดลของ App Lab คือ image `ei-models-runner:0.14.1` (รับภาพพอร์ต 5050 ภายใน, เว็บ 4912) เป็นทางเลือกหนึ่งของการตรวจจับ
@@ -69,7 +70,7 @@ echo start | sudo tee /sys/class/remoteproc/remoteproc1/state
 ## MCU (STM32U585)
 
 - Linux คุยกับ MCU ผ่าน `arduino-router` (MsgPack-RPC) ที่ `/var/run/arduino-router.sock`
-- **ผู้ใช้ `arduino` ไม่อยู่ในกลุ่ม `arduino-router`** โปรแกรมที่รันนอก App Lab จึงเปิด socket ไม่ได้ ต้องให้ผู้ใช้รันครั้งเดียวแล้วรีบูต:
+- **ผู้ใช้ `arduino` ไม่อยู่ในกลุ่ม `arduino-router`** (เดิม) โปรแกรมที่รันนอก App Lab จึงเปิด socket ไม่ได้ ต้องให้ผู้ใช้รันครั้งเดียวแล้วรีบูต (20 ธ.ค. 2026 เพิ่มกลุ่มแล้ว แต่เซสชัน adb ที่เปิดมาก่อนยังไม่ได้สิทธิ์ ทดสอบด้วย `sg arduino-router -c ...` ได้):
 
   ```bash
   sudo usermod -aG arduino-router arduino
@@ -78,7 +79,8 @@ echo start | sudo tee /sys/class/remoteproc/remoteproc1/state
 - พอร์ต 7500 เป็น monitor ของ MCU ไม่ใช่ RPC
 - รูปแบบสเก็ตช์ (จากตัวอย่าง Blink LED with UI): `#include <Arduino_RouterBridge.h>`, `Bridge.begin()`, `Bridge.provide("ชื่อ", ฟังก์ชัน)` ฝั่ง App Lab เรียกด้วย `Bridge.call("ชื่อ", ค่า)` FQBN คือ `arduino:zephyr:unoq` LED_BUILTIN ติดเมื่อเป็น LOW
 - ไลบรารีบนบอร์ด: Arduino_RouterBridge 0.4.4, Arduino_RPClite 0.4.0, MsgPack 0.4.2
-- ยังไม่เคยทดสอบการแฟลชด้วย `arduino-cli` โดยตรงบนบอร์ดนี้ในงานชุดนี้
+- แฟลชสเก็ตช์ลง STM32 จากบนบอร์ดเองได้ (ทดสอบแล้ว 20 ธ.ค. 2026): `arduino-cli compile --profile default` แล้วรัน `/opt/openocd/bin/openocd` ด้วย `openocd_gpiod.cfg` + `flash_sketch.cfg` (ขา SWD ผ่าน gpiochip1) ไม่ต้องใช้ remoteocd/SSH/รหัสผ่าน อย่ารันสองงานพร้อมกัน ขา SWD จะชนกัน
+- เซิร์ฟเวอร์เรา (`server/mcu.py`) แฟลช `mcu/atd5_io` ให้อัตโนมัติเมื่อคุยกับ MCU ไม่ได้ ทดสอบแล้ว: อ่าน IO / Analog / สแกน I2C ผ่าน router ได้
 
 ## USB
 

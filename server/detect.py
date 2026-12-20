@@ -6,11 +6,9 @@
 import os
 import threading
 
-try:
-    import cv2
-    import numpy as np
-except ImportError:
-    cv2 = None
+cv2 = None
+np = None
+_tried = False
 
 MODELS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "models")
 LABELS = ["background", "เครื่องบิน", "จักรยาน", "นก", "เรือ", "ขวด", "รถบัส", "รถยนต์", "แมว",
@@ -22,6 +20,16 @@ _lock = threading.Lock()
 
 
 def available():
+    """โหลด OpenCV ตอนเรียกครั้งแรก (import ช้าบนบอร์ด จึงไม่โหลดตอนเปิดเซิร์ฟเวอร์)"""
+    global cv2, np, _tried
+    if not _tried:
+        _tried = True
+        try:
+            import cv2 as _cv2
+            import numpy as _np
+            cv2, np = _cv2, _np
+        except ImportError:
+            pass
     return cv2 is not None
 
 

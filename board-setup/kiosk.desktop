@@ -1,4 +1,4 @@
 [Desktop Entry]
 Type=Application
 Name=Kiosk Mode
-Exec=sh -c 'for i in $(seq 1 90); do curl -s -o /dev/null http://localhost:7000 && break; sleep 1; done; exec chromium --kiosk --no-first-run --disable-infobars --touch-events=enabled --use-fake-ui-for-media-stream http://localhost:7000'
+Exec=sh -c 'for i in $(seq 1 90); do curl -s -o /dev/null http://localhost:7777 && break; sleep 1; done; exec chromium --kiosk --no-first-run --disable-infobars --touch-events=enabled --use-fake-ui-for-media-stream http://localhost:7777'

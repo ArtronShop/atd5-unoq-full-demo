@@ -7,6 +7,7 @@ import argparse
 import json
 import mimetypes
 import os
+import signal
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,7 +22,7 @@ import wireless  # noqa: E402
 from camera import Camera  # noqa: E402
 
 camera = Camera()
-CFG = {"web": "", "lan": False, "port": 7000}
+CFG = {"web": "", "lan": False, "port": 7777}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -256,7 +257,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser()
-    ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 7000)))
+    ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 7777)))
     ap.add_argument("--web", default=os.path.join(here, "..", "web"))
     ap.add_argument("--lan", action="store_true", help="ฟังทุกเครือข่าย (ไม่ปลอดภัย: ใครใน LAN ก็สั่งบอร์ดได้)")
     a = ap.parse_args()
@@ -264,10 +265,14 @@ def main():
     ThreadingHTTPServer.daemon_threads = True
     srv = ThreadingHTTPServer(("0.0.0.0" if a.lan else "127.0.0.1", a.port), Handler)
     print(f"ATD5 server: http://{'0.0.0.0' if a.lan else '127.0.0.1'}:{a.port}  web={os.path.realpath(a.web)}", flush=True)
+    # stop.sh ส่ง SIGTERM: แปลงเป็นการออกปกติ เพื่อให้ปิด gst-launch ของกล้องก่อน
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         srv.serve_forever()
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, SystemExit):
         pass
+    finally:
+        camera.shutdown()
 
 
 if __name__ == "__main__":

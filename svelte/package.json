@@ -1,0 +1,32 @@
+{
+	"name": "atd5-unoq-web",
+	"private": true,
+	"version": "0.0.1",
+	"type": "module",
+	"scripts": {
+		"dev": "vite dev",
+		"build": "vite build",
+		"preview": "vite preview",
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
+	},
+	"devDependencies": {
+		"@sveltejs/adapter-static": "^4.0.1",
+		"@sveltejs/kit": "^3.5.3",
+		"@sveltejs/ts-content-mapper": "^0.2.1",
+		"@sveltejs/vite-plugin-svelte": "^7.3.3",
+		"@tailwindcss/forms": "^0.5.11",
+		"@tailwindcss/vite": "^4.3.5",
+		"svelte": "^5.62.0",
+		"svelte-check": "^4.8.1",
+		"tailwindcss": "^4.3.5",
+		"typescript": "^7.1.2",
+		"vite": "^8.4.4"
+	},
+	"dependencies": {
+		"@fontsource/prompt": "^5.3.1",
+		"@lucide/svelte": "^1.94.0"
+	},
+	"imports": {
+		"#lib/*": "./src/lib/*.ts"
+	}
+}

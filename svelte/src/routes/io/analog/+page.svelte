@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import Header from '#lib/Header.svelte';
 	import { api } from '#lib/api';
 
 	const N = 6; // A0..A5
@@ -85,7 +84,6 @@
 </script>
 
 <div class="page">
-	<Header title="Analog" sub="อ่านค่า A0–A5 (12 บิต, 0–3.3 V)" />
 	{#if err}<div class="err">{err}</div>{/if}
 
 	<div class="plot panel" bind:this={wrap}><canvas bind:this={canvas}></canvas></div>

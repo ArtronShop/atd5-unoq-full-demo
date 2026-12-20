@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { LoaderCircle, ScanSearch } from '@lucide/svelte';
-	import Header from '#lib/Header.svelte';
 	import { api } from '#lib/api';
 
 	const channels = [
@@ -38,7 +37,6 @@
 </script>
 
 <div class="page">
-	<Header title="สแกน I2C" sub="หาอุปกรณ์บน STM32U5" />
 
 	<div class="bar">
 		<select bind:value={channel} aria-label="เลือกช่อง I2C" disabled={busy}>

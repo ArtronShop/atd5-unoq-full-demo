@@ -86,6 +86,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(system.stats())
         if path == "/api/system/autostart":
             return self._json({"on": system.autostart_get()})
+        if path == "/api/mcu/status":
+            return self._json(dict(mcu.flash_state))
         if path == "/api/mcu/io":
             return self._mcu(lambda: {"ok": True, "values": mcu.io_read()})
         if path == "/api/mcu/analog":
@@ -111,6 +113,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/bt/connect": lambda: wireless.bt_connect(str(b.get("mac", ""))),
             "/api/bt/disconnect": lambda: wireless.bt_disconnect(str(b.get("mac", ""))),
             "/api/system/autostart": lambda: {"on": system.autostart_set(bool(b.get("on")))},
+            "/api/mcu/flash": lambda: mcu.flash(),
             "/api/mcu/io/mode": lambda: self._mcu_result(lambda: mcu.io_mode(b.get("pin"), b.get("mode"))),
             "/api/mcu/io/write": lambda: self._mcu_result(lambda: mcu.io_write(b.get("pin"), b.get("value"))),
             "/api/mcu/i2c/scan": lambda: self._mcu_result(

@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import Header from '#lib/Header.svelte';
+	import { onMount, getContext } from 'svelte';
 	import { api } from '#lib/api';
 
 	const N = 14; // D0..D13
 	const MODES = ['INPUT', 'PULLUP', 'OUTPUT'] as const; // ตรงกับ mode 0,1,2 ของสเก็ตช์
-	let modes = $state<number[]>(Array(N).fill(0));
-	let level = $state<boolean[]>(Array(N).fill(false)); // ค่าที่อ่านได้จากขา
+	// โหมดและระดับของแต่ละขาเก็บไว้ที่ layout เพื่อให้สลับแท็บแล้วไม่หาย
+	const io = getContext<{ modes: number[]; level: boolean[] }>('io');
+	const modes = io.modes;
 	let err = $state('');
 	let alive = true;
 
@@ -21,7 +21,7 @@
 	async function write(p: number, v: boolean) {
 		const r = await api('/api/mcu/io/write', { pin: p, value: v });
 		if (!r.ok) return (err = r.error);
-		level[p] = v;
+		io.level[p] = v;
 	}
 
 	async function loop() {
@@ -30,43 +30,34 @@
 			if (r.ok) {
 				err = '';
 				// ขา OUTPUT ใช้ค่าที่เราสั่งไว้ (ไม่เขียนทับด้วยค่าที่อ่านกลับ)
-				level = r.values.map((v, i) => (modes[i] === 2 ? level[i] : v));
+				r.values.forEach((v, i) => {
+					if (modes[i] !== 2) io.level[i] = v;
+				});
 			} else err = r.error ?? '';
 			await new Promise((res) => setTimeout(res, r.ok ? 250 : 2000));
 		}
 	}
 
 	onMount(() => {
-		(async () => {
-			// เริ่มต้นให้ทุกขาเป็น INPUT เพื่อให้รู้สถานะแน่นอน
-			for (let p = 0; p < N; p++) {
-				const r = await api('/api/mcu/io/mode', { pin: p, mode: 0 });
-				if (!r.ok) {
-					err = r.error;
-					break;
-				}
-			}
-			loop();
-		})();
+		loop();
 		return () => (alive = false);
 	});
 </script>
 
 <div class="page">
-	<Header title="ทดสอบ IO" sub="ขาดิจิทัล D0–D13 ของ STM32U5" />
 	{#if err}<div class="err">{err}</div>{/if}
 
 	<div class="grid">
 		{#each modes as m, p (p)}
-			<div class="pin panel" class:hi={level[p]}>
+			<div class="pin panel" class:hi={io.level[p]}>
 				<div class="name">D{p}</div>
 				<button class="btn mode" onclick={() => setMode(p)}>{MODES[m]}</button>
 				{#if m === 2}
-					<button class="btn state" class:on={level[p]} onclick={() => write(p, !level[p])}>
-						{level[p] ? 'HIGH' : 'LOW'}
+					<button class="btn state" class:on={io.level[p]} onclick={() => write(p, !io.level[p])}>
+						{io.level[p] ? 'HIGH' : 'LOW'}
 					</button>
 				{:else}
-					<div class="state read" class:on={level[p]}>{level[p] ? 'HIGH' : 'LOW'}</div>
+					<div class="state read" class:on={io.level[p]}>{io.level[p] ? 'HIGH' : 'LOW'}</div>
 				{/if}
 			</div>
 		{/each}

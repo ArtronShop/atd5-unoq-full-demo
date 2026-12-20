@@ -4,9 +4,13 @@
   ส่ง  [0, msgid, "ชื่อเมธอด", [พารามิเตอร์...]]      รับ  [1, msgid, error, result]
 เมธอดที่เรียกได้ถูกประกาศไว้ใน mcu/atd5_io/atd5_io.ino
 """
+import glob
+import os
 import socket
 import struct
+import subprocess
 import threading
+import time
 
 SOCK = "/var/run/arduino-router.sock"
 _lock = threading.Lock()
@@ -113,8 +117,88 @@ class McuError(Exception):
     """ข้อความภาษาไทยที่แสดงบนหน้าเว็บได้เลย"""
 
 
+# ---------- แฟลชสเก็ตช์ลง STM32 อัตโนมัติ ----------
+# เมื่อคุยกับ MCU ไม่ได้ (ไม่ตอบ หรือไม่มีเมธอดของเรา) จะคอมไพล์ mcu/atd5_io แล้วแฟลชให้เอง 1 ครั้งต่อการรันเซิร์ฟเวอร์
+# ขั้นแฟลชใช้ OpenOCD บนบอร์ด (ขา SWD ผ่าน GPIO) ด้วยไฟล์ชุดเดียวกับที่ arduino-cli ใช้ ไม่ต้องใช้รหัสผ่าน
+
+HOME = os.path.expanduser("~")
+SKETCH_DIR = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mcu", "atd5_io"))
+BUILD_DIR = os.path.join(HOME, ".cache", "atd5", "mcu_build")
+OPENOCD = "/opt/openocd/bin/openocd"
+VARIANT = "arduino_uno_q_stm32u585xx"
+
+flash_state = {"state": "idle", "message": "", "log": ""}  # idle | flashing | done | failed
+_flash_lock = threading.Lock()
+_auto_tried = False
+
+
+def _run_logged(cmd, timeout):
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    return p.returncode, ((p.stdout or "") + (p.stderr or "")).strip()
+
+
+def _flash_worker():
+    try:
+        plat = sorted(glob.glob(os.path.join(HOME, ".arduino15/packages/arduino/hardware/zephyr/*/")))[-1]
+        loader = os.path.join(plat, "firmwares", f"zephyr-{VARIANT}.elf")
+        cfg = os.path.join(plat, "variants", VARIANT, "flash_sketch.cfg")
+        art = os.path.join(BUILD_DIR, "atd5_io.ino.elf-zsk.bin")
+        ino = os.path.join(SKETCH_DIR, "atd5_io.ino")
+
+        # 1) คอมไพล์ (ข้ามถ้าผลที่ build ไว้ใหม่กว่าซอร์ส)
+        if not (os.path.exists(art) and os.path.getmtime(art) > os.path.getmtime(ino)):
+            flash_state["message"] = "กำลังคอมไพล์สเก็ตช์ (ราว 2 นาที)"
+            os.makedirs(BUILD_DIR, exist_ok=True)
+            code, out = _run_logged(["arduino-cli", "compile", "--profile", "default",
+                                     "--build-path", BUILD_DIR, SKETCH_DIR], 900)
+            flash_state["log"] = out[-1500:]
+            if code != 0 or not os.path.exists(art):
+                raise RuntimeError("คอมไพล์ไม่สำเร็จ")
+
+        # 2) แฟลชด้วย OpenOCD (ตรวจก่อนว่าต่างจากของเดิม ถ้าเหมือนเดิมจะไม่เขียน)
+        flash_state["message"] = "กำลังแฟลชเข้า STM32"
+        code, out = _run_logged([OPENOCD, "-d2", "-s", "/opt/openocd", "-s", "/opt/openocd/share/openocd/scripts",
+                                 "-f", "openocd_gpiod.cfg",
+                                 "-c", f"set filename {loader}", "-c", f"set filename0 {loader}",
+                                 "-c", f"set filename1 {art}", "-f", cfg], 240)
+        flash_state["log"] = out[-1500:]
+        if code != 0:
+            raise RuntimeError("แฟลชไม่สำเร็จ (ขา SWD อาจถูกโปรแกรมอื่นใช้อยู่)")
+        time.sleep(3)  # รอ MCU บูตและลงทะเบียนเมธอดกับ router
+        flash_state.update(state="done", message="แฟลชเสร็จแล้ว")
+    except Exception as e:  # noqa: BLE001
+        flash_state.update(state="failed", message=str(e) or e.__class__.__name__)
+
+
+def flash(auto=False):
+    """เริ่มแฟลชในพื้นหลัง (ถ้ายังไม่ได้ทำอยู่) คืนสถานะปัจจุบัน"""
+    global _auto_tried
+    with _flash_lock:
+        if flash_state["state"] == "flashing":
+            return dict(flash_state)
+        if auto:
+            if _auto_tried:
+                return dict(flash_state)
+            _auto_tried = True
+        flash_state.update(state="flashing", message="เริ่มแฟลช", log="")
+        threading.Thread(target=_flash_worker, daemon=True).start()
+        return dict(flash_state)
+
+
+def _unreachable(why):
+    """MCU ไม่ตอบ/ไม่มีเมธอดของเรา: สั่งแฟลชอัตโนมัติ (ครั้งเดียว) แล้วคืนข้อความให้ผู้ใช้"""
+    st = flash(auto=True)
+    if st["state"] == "flashing":
+        return McuError(f"{why} กำลังแฟลชสเก็ตช์ atd5_io ให้อัตโนมัติ (ราว 2-3 นาที) รอสักครู่")
+    if st["state"] == "failed":
+        return McuError(f"{why} และแฟลชอัตโนมัติไม่สำเร็จ: {st['message']}")
+    return McuError(f"{why} (แฟลชแล้วแต่ยังไม่ตอบ ลองรีบูตบอร์ด)")
+
+
 def call(method, *params, timeout=4.0):
     global _msgid
+    if flash_state["state"] == "flashing":
+        raise McuError(f"กำลังแฟลชสเก็ตช์ลง MCU: {flash_state['message']}")
     with _lock:
         _msgid = (_msgid + 1) & 0x7FFFFFFF
         mid = _msgid
@@ -141,7 +225,7 @@ def call(method, *params, timeout=4.0):
         except FileNotFoundError:
             raise McuError("ไม่พบ arduino-router (บริการนี้ยังไม่ทำงาน)")
         except socket.timeout:
-            raise McuError("MCU ไม่ตอบ (ยังไม่ได้แฟลชสเก็ตช์ atd5_io ลง STM32?)")
+            raise _unreachable("MCU ไม่ตอบ")
         except OSError as e:
             raise McuError(f"คุยกับ router ไม่ได้: {e}")
         finally:
@@ -149,7 +233,7 @@ def call(method, *params, timeout=4.0):
     err, result = msg[2], msg[3]
     if err:
         text = err[1] if isinstance(err, list) and len(err) > 1 else str(err)
-        raise McuError(f"MCU ตอบผิดพลาด: {text} (ยังไม่ได้แฟลชสเก็ตช์ atd5_io ลง STM32?)")
+        raise _unreachable(f"MCU ตอบผิดพลาด: {text}")
     return result
 
 

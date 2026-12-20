@@ -5,6 +5,7 @@
 เมธอดที่เรียกได้ถูกประกาศไว้ใน mcu/atd5_io/atd5_io.ino
 """
 import glob
+import hashlib
 import os
 import socket
 import struct
@@ -143,10 +144,16 @@ def _flash_worker():
         loader = os.path.join(plat, "firmwares", f"zephyr-{VARIANT}.elf")
         cfg = os.path.join(plat, "variants", VARIANT, "flash_sketch.cfg")
         art = os.path.join(BUILD_DIR, "atd5_io.ino.elf-zsk.bin")
-        ino = os.path.join(SKETCH_DIR, "atd5_io.ino")
+        stamp = os.path.join(BUILD_DIR, ".src-sha")
+        h = hashlib.sha256()
+        for name in ("atd5_io.ino", "sketch.yaml"):  # ลำดับเดียวกับ install.sh
+            with open(os.path.join(SKETCH_DIR, name), "rb") as f:
+                h.update(f.read())
+        sha = h.hexdigest()
 
-        # 1) คอมไพล์ (ข้ามถ้าผลที่ build ไว้ใหม่กว่าซอร์ส)
-        if not (os.path.exists(art) and os.path.getmtime(art) > os.path.getmtime(ino)):
+        # 1) คอมไพล์ (ข้ามถ้าซอร์สตรงกับที่ build ไว้แล้ว เทียบด้วย hash ไม่ใช่เวลาแก้ไขไฟล์)
+        have = open(stamp).read().strip() if os.path.exists(stamp) else ""
+        if not (os.path.exists(art) and have == sha):
             flash_state["message"] = "กำลังคอมไพล์สเก็ตช์ (ราว 2 นาที)"
             os.makedirs(BUILD_DIR, exist_ok=True)
             code, out = _run_logged(["arduino-cli", "compile", "--profile", "default",
@@ -154,6 +161,8 @@ def _flash_worker():
             flash_state["log"] = out[-1500:]
             if code != 0 or not os.path.exists(art):
                 raise RuntimeError("คอมไพล์ไม่สำเร็จ")
+            with open(stamp, "w") as f:
+                f.write(sha)
 
         # 2) แฟลชด้วย OpenOCD (ตรวจก่อนว่าต่างจากของเดิม ถ้าเหมือนเดิมจะไม่เขียน)
         flash_state["message"] = "กำลังแฟลชเข้า STM32"

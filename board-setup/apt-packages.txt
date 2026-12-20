@@ -1,7 +1,9 @@
-# แพ็กเกจ apt ที่แอปต้องใช้ (ตัวติดตั้งต้องลงให้): sudo apt install $(grep -v "^#" board-setup/apt-packages.txt)
+# แพ็กเกจ apt ที่แอปต้องใช้ ตัวติดตั้ง (install.sh) ลงให้เอง  ลงเองได้ด้วย: sudo apt install $(grep -v "^#" board-setup/apt-packages.txt)
+# kiosk: ใช้ curl รอให้เซิร์ฟเวอร์พร้อมก่อนเปิด Chromium
+curl
 # กล้อง: ภาพสดด้วย GStreamer (libcamerasrc มีอยู่แล้ว)
 gstreamer1.0-tools
 gstreamer1.0-plugins-good
 gstreamer1.0-plugins-base
+# ตรวจจับวัตถุ + แก้สีภาพกล้อง: OpenCV DNN (ดึง numpy มาด้วย) รันโมเดลใน models/
 python3-opencv
-# ตรวจจับวัตถุ: OpenCV DNN (ดึง numpy มาด้วย) รันโมเดลใน models/

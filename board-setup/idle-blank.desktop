@@ -1,0 +1,4 @@
+[Desktop Entry]
+Type=Application
+Name=Screen dim and off on idle
+Exec=python3 /home/arduino/idle-blank.py --dim=60 --off=120

@@ -16,7 +16,7 @@
 				style="--i: {i + 1}; --tile-a: {p.a}; --tile-b: {p.b};"
 			>
 				<span class="shine" aria-hidden="true"></span>
-				<span class="icon" style="--d: {-0.6 * i}s;"><p.icon size={52} strokeWidth={1.8} aria-hidden="true" /></span>
+				<span class="icon" style="--d: {-0.6 * i}s;"><p.icon size={46} strokeWidth={1.8} aria-hidden="true" /></span>
 				<span class="label">
 					<strong>{p.name}</strong>
 					<small>{p.desc}</small>
@@ -72,7 +72,7 @@ p {
 .grid {
 	display: grid;
 	flex: 1;
-	grid-template-columns: repeat(3, 1fr);
+	grid-template-columns: repeat(5, 1fr);
 	grid-template-rows: repeat(2, 1fr);
 	gap: 16px;
 	min-height: 0;
@@ -84,7 +84,7 @@ p {
 	flex-direction: column;
 	justify-content: space-between;
 	min-height: 0;
-	padding: 22px;
+	padding: 18px;
 	overflow: hidden;
 	border-radius: 28px;
 	background: linear-gradient(135deg, var(--tile-a), var(--tile-b));
@@ -139,7 +139,7 @@ p {
 }
 
 strong {
-	font-size: 32px;
+	font-size: 28px;
 	font-weight: 700;
 	line-height: 1.3;
 }

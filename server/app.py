@@ -13,6 +13,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import detect  # noqa: E402
+import mcu  # noqa: E402
+import system  # noqa: E402
 import usbinfo  # noqa: E402
 import wireless  # noqa: E402
 from camera import Camera  # noqa: E402
@@ -75,7 +78,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/bt/devices":
             return self._json(wireless.bt_devices())
         if path == "/api/camera/status":
-            return self._json({"error": camera.error, "running": camera.proc is not None})
+            return self._json({"error": camera.error, "running": camera.proc is not None,
+                               "detect": detect.available()})
+        if path == "/api/camera/detect":
+            return self._detect_stream()
+        if path == "/api/system/stats":
+            return self._json(system.stats())
+        if path == "/api/system/autostart":
+            return self._json({"on": system.autostart_get()})
+        if path == "/api/mcu/io":
+            return self._mcu(lambda: {"ok": True, "values": mcu.io_read()})
+        if path == "/api/mcu/analog":
+            return self._mcu(lambda: {"ok": True, "values": mcu.an_read()})
         if path == "/api/camera/stream":
             return self._camera_stream()
         if path.startswith("/api/"):
@@ -96,13 +110,68 @@ class Handler(BaseHTTPRequestHandler):
             "/api/bt/power": lambda: wireless.bt_power(bool(b.get("on"))),
             "/api/bt/connect": lambda: wireless.bt_connect(str(b.get("mac", ""))),
             "/api/bt/disconnect": lambda: wireless.bt_disconnect(str(b.get("mac", ""))),
+            "/api/system/autostart": lambda: {"on": system.autostart_set(bool(b.get("on")))},
+            "/api/mcu/io/mode": lambda: self._mcu_result(lambda: mcu.io_mode(b.get("pin"), b.get("mode"))),
+            "/api/mcu/io/write": lambda: self._mcu_result(lambda: mcu.io_write(b.get("pin"), b.get("value"))),
+            "/api/mcu/i2c/scan": lambda: self._mcu_result(
+                lambda: {"found": mcu.i2c_scan(b.get("channel"))}),
         }
         fn = routes.get(path)
         if not fn:
             return self._json({"error": "not found"}, 404)
         self._json(fn())
 
+    # ---------- MCU ----------
+    def _mcu_result(self, fn):
+        """รันคำสั่ง MCU แล้วห่อผลเป็น {ok, ...} พร้อมข้อความผิดพลาดภาษาไทย"""
+        try:
+            r = fn()
+            return {"ok": True, **r} if isinstance(r, dict) else {"ok": bool(r)}
+        except (mcu.McuError, TypeError, ValueError) as e:
+            return {"ok": False, "error": str(e) if isinstance(e, mcu.McuError) else "พารามิเตอร์ไม่ถูกต้อง"}
+
+    def _mcu(self, fn):
+        return self._json(self._mcu_result(fn))
+
     # ---------- สตรีม ----------
+    def _detect_stream(self):
+        """SSE: ส่งผลตรวจจับวัตถุจากภาพล่าสุดของกล้อง (ตรวจเฟรมที่ใหม่ที่สุดเท่านั้น เฟรมเก่าทิ้ง)"""
+        if not detect.available():
+            return self._json({"error": "ยังไม่ได้ติดตั้ง python3-opencv (sudo apt install python3-opencv)"}, 503)
+        if not camera.acquire():
+            camera.release()
+            return self._json({"error": camera.error}, 503)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            seq = -1
+            while True:
+                seq, frame = camera.next_frame(seq)
+                if camera.proc is None:  # กล้องหยุดแล้ว
+                    frame = None
+                if frame is None:
+                    msg = {"error": camera.error or "กล้องไม่ส่งภาพ"}
+                else:
+                    t0 = time.time()
+                    msg = {"boxes": detect.detect(frame), "ms": int((time.time() - t0) * 1000)}
+                self.wfile.write(b"data: " + json.dumps(msg, ensure_ascii=False).encode() + b"\n\n")
+                self.wfile.flush()
+                if frame is None:
+                    break
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        except Exception as e:  # โมเดลโหลดไม่ได้ ฯลฯ ให้ฝั่งเว็บเห็นข้อความ
+            try:
+                self.wfile.write(b"data: " + json.dumps({"error": f"ตรวจจับไม่ได้: {e}"}, ensure_ascii=False).encode() + b"\n\n")
+            except OSError:
+                pass
+        finally:
+            camera.release()
+            self.close_connection = True
+
     def _usb_stream(self):
         """Server-Sent Events: ส่งรายการใหม่เมื่อมีอุปกรณ์เสียบหรือถอด"""
         self.send_response(200)

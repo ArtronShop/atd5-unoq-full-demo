@@ -5,10 +5,16 @@
 	import { pages, homeColors } from '#lib/pages';
 
 	let { children } = $props();
+	let railList: HTMLElement | undefined = $state();
 
 	// หน้าที่เปิดอยู่ (ถ้าไม่ใช่หน้าในรายการ เช่นหน้าแรก จะได้ -1)
 	const index = $derived(pages.findIndex((p) => page.url.pathname.startsWith(p.href)));
 	const colors = $derived(index >= 0 ? pages[index] : homeColors);
+	// เมนูยาวกว่าจอ: เลื่อนให้เห็นหน้าที่เปิดอยู่เสมอ
+	$effect(() => {
+		index;
+		railList?.querySelector('.item.active')?.scrollIntoView({ block: 'nearest' });
+	});
 </script>
 
 <div class="app" style="--a: {colors.a}; --b: {colors.b};">
@@ -19,7 +25,7 @@
 			<div class="group">
 				<a class="item" href="/" aria-label="หน้าแรก"><House size={36} aria-hidden="true" /></a>
 			</div>
-			<div class="group" style="--index: {index}">
+			<div class="group scroll" style="--index: {index}" bind:this={railList}>
 				{#if index >= 0}<span class="marker"></span>{/if}
 				{#each pages as p, i (p.href)}
 					<a class={["item", { active: i === index }]} href={p.href}>
@@ -178,4 +184,7 @@ main {
 	padding: 12px 20px;
 	box-sizing: border-box;
 }
+.group.scroll {
+		flex: 1;
+	}
 </style>

@@ -58,8 +58,8 @@ class Camera:
             self.viewers -= 1
             if self.viewers <= 0:
                 self.viewers = 0
-                self.stop_at = time.time() + 3
-                threading.Timer(3.5, self._maybe_stop).start()
+                self.stop_at = time.time() + 1.5
+                threading.Timer(2.0, self._maybe_stop).start()
 
     def next_frame(self, last_seq, timeout=5):
         with self.cond:

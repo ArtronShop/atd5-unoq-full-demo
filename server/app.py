@@ -7,7 +7,9 @@ import argparse
 import json
 import mimetypes
 import os
+import select
 import signal
+import socket
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,6 +25,10 @@ from camera import Camera  # noqa: E402
 
 camera = Camera()
 CFG = {"web": "", "lan": False, "port": 7777}
+
+
+# ตรวจจับวัตถุอย่างน้อยทุกกี่วินาที (นับจากต้นรอบก่อน)
+DETECT_INTERVAL = 0.8
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -154,6 +160,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             seq = -1
             while True:
+                t_loop = time.time()
                 seq, frame = camera.next_frame(seq)
                 if camera.proc is None:  # กล้องหยุดแล้ว
                     frame = None
@@ -166,6 +173,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.flush()
                 if frame is None:
                     break
+                # ตรวจไม่ทุกเฟรม: เว้นให้ครบ DETECT_INTERVAL ต่อรอบ เฟรมที่มาระหว่างรอทิ้งไป
+                # (โมเดลช้า ~0.4 วินาทีต่อภาพ ถ้าตรวจต่อเนื่องจะกิน CPU ไป 1 คอร์เต็ม)
+                # รอเป็นช่วงสั้นๆ และเช็กว่าหน้าเว็บยังเชื่อมอยู่ จะได้ปล่อยกล้องเร็วเมื่อออกจากหน้า
+                while time.time() - t_loop < DETECT_INTERVAL:
+                    if self._client_gone():
+                        return
+                    time.sleep(0.1)
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
         except Exception as e:  # โมเดลโหลดไม่ได้ ฯลฯ ให้ฝั่งเว็บเห็นข้อความ
@@ -176,6 +190,14 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             camera.release()
             self.close_connection = True
+
+    def _client_gone(self):
+        """ฝั่งเว็บปิดการเชื่อมต่อแล้วหรือยัง (อ่านได้แต่ได้ 0 ไบต์ = ปิดแล้ว) ใช้กับสตรีมที่ไม่ได้เขียนถี่ๆ"""
+        try:
+            r, _, _ = select.select([self.connection], [], [], 0)
+            return bool(r) and self.connection.recv(1, socket.MSG_PEEK) == b""
+        except OSError:
+            return True
 
     def _usb_stream(self):
         """Server-Sent Events: ส่งรายการใหม่เมื่อมีอุปกรณ์เสียบหรือถอด"""

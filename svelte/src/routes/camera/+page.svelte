@@ -16,6 +16,16 @@
 	let ms = $state(0);
 	let detectError = $state('');
 	let es: EventSource | null = null;
+	let imgEl = $state<HTMLImageElement>();
+
+	// ต้องสั่งเลิกโหลดภาพที่ตัว <img> โดยตรง: ถ้าแค่ถอดออกจากหน้า Chromium จะคงการเชื่อมต่อสตรีมไว้จนกว่าจะเก็บขยะ
+	function dropImage() {
+		if (imgEl) {
+			imgEl.removeAttribute('src');
+			imgEl.src = '';
+		}
+		src = '';
+	}
 
 	// ใส่ ?t= กันเบราว์เซอร์ใช้ภาพค้างเดิมเมื่อเริ่มใหม่
 	function start() {
@@ -59,14 +69,29 @@
 		};
 	}
 
+	// หน้าจอถูกซ่อน (เบราว์เซอร์ถูกบัง/จอดับ): หยุดรับภาพและตรวจจับ เซิร์ฟเวอร์จะปิดกล้องให้ กลับมาแล้วเริ่มใหม่
+	function visibility() {
+		if (document.hidden) {
+			es?.close();
+			es = null;
+			boxes = [];
+			dropImage();
+		} else {
+			start();
+			if (detecting) setDetect(true);
+		}
+	}
+
 	start();
 	onMount(() => setDetect(true));
 	// ปิดสตรีมเมื่อออกจากหน้า เซิร์ฟเวอร์จะปล่อยกล้องให้โปรแกรมอื่น
 	onDestroy(() => {
 		es?.close();
-		src = '';
+		dropImage();
 	});
 </script>
+
+<svelte:document onvisibilitychange={visibility} />
 
 <div class="page">
 	<Header title="ทดสอบกล้อง" sub="ภาพสดและวัตถุที่เห็น">
@@ -80,7 +105,7 @@
 		<div class="view panel">
 			<div class="frame">
 				{#if src}
-					<img {src} alt="ภาพสดจากกล้อง" onload={() => (loading = false)} onerror={failed} />
+					<img bind:this={imgEl} {src} alt="ภาพสดจากกล้อง" onload={() => (loading = false)} onerror={failed} />
 				{/if}
 				{#each boxes as b, i (i)}
 					<div class="box" style="left: {b.x * 100}%; top: {b.y * 100}%; width: {b.w * 100}%; height: {b.h * 100}%">

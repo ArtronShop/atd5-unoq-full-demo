@@ -4,7 +4,7 @@
 	import Select from '#lib/Select.svelte';
 
 	const channels = [
-		{ v: 0, name: 'ช่อง 0 · Wire (D20/D21)' },
+		{ v: 0, name: 'ช่อง 0 · Wire (SCL/SDA)' },
 		{ v: 1, name: 'ช่อง 1 · Wire1 (Qwiic)' },
 		{ v: 2, name: 'ช่อง 2 · Wire2 (A4/A5)' }
 	];

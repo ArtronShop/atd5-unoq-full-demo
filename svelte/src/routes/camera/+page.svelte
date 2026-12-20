@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { RefreshCw, CameraOff, ScanEye } from '@lucide/svelte';
 	import Header from '#lib/Header.svelte';
 	import Switch from '#lib/Switch.svelte';
@@ -10,8 +10,9 @@
 	let src = $state('');
 	let error = $state('');
 	let loading = $state(true);
-	let detecting = $state(false);
+	let detecting = $state(true); // เปิดตรวจจับเป็นค่าเริ่มต้น
 	let boxes = $state<Box[]>([]);
+	const sorted = $derived([...boxes].sort((a, b) => b.conf - a.conf));
 	let ms = $state(0);
 	let detectError = $state('');
 	let es: EventSource | null = null;
@@ -59,6 +60,7 @@
 	}
 
 	start();
+	onMount(() => setDetect(true));
 	// ปิดสตรีมเมื่อออกจากหน้า เซิร์ฟเวอร์จะปล่อยกล้องให้โปรแกรมอื่น
 	onDestroy(() => {
 		es?.close();
@@ -74,29 +76,47 @@
 		</div>
 	</Header>
 
-	<div class="view panel">
-		<div class="frame">
-			{#if src}
-				<img {src} alt="ภาพสดจากกล้อง" onload={() => (loading = false)} onerror={failed} />
+	<div class="cols">
+		<div class="view panel">
+			<div class="frame">
+				{#if src}
+					<img {src} alt="ภาพสดจากกล้อง" onload={() => (loading = false)} onerror={failed} />
+				{/if}
+				{#each boxes as b, i (i)}
+					<div class="box" style="left: {b.x * 100}%; top: {b.y * 100}%; width: {b.w * 100}%; height: {b.h * 100}%">
+						<span>{b.label} {Math.round(b.conf * 100)}%</span>
+					</div>
+				{/each}
+			</div>
+
+			{#if loading && !error}
+				<p class="msg">กำลังเปิดกล้อง...</p>
+			{:else if error}
+				<div class="msg"><CameraOff size={72} /><p>{error}</p></div>
 			{/if}
-			{#each boxes as b, i (i)}
-				<div class="box" style="left: {b.x * 100}%; top: {b.y * 100}%; width: {b.w * 100}%; height: {b.h * 100}%">
-					<span>{b.label} {Math.round(b.conf * 100)}%</span>
-				</div>
-			{/each}
 		</div>
 
-		{#if loading && !error}
-			<p class="msg">กำลังเปิดกล้อง...</p>
-		{:else if error}
-			<div class="msg"><CameraOff size={72} /><p>{error}</p></div>
-		{/if}
-
-		{#if detecting}
-			<div class="stat"><ScanEye size={28} />พบ {boxes.length} วัตถุ · {ms} ms ต่อภาพ</div>
-		{:else if detectError}
-			<div class="stat bad">{detectError}</div>
-		{/if}
+		<aside class="side panel">
+			<div class="head">
+				<span><ScanEye size={30} />วัตถุที่พบ</span>
+				{#if detecting}<b>{boxes.length}</b>{/if}
+			</div>
+			<div class="items scroll">
+				{#if !detecting}
+					<p class="empty">{detectError || 'ปิดการตรวจจับอยู่'}</p>
+				{:else if sorted.length === 0}
+					<p class="empty">ไม่พบวัตถุ</p>
+				{:else}
+					{#each sorted as b, i (i)}
+						<div class="item">
+							<div class="row"><span>{b.label}</span><b>{Math.round(b.conf * 100)}%</b></div>
+							<div class="bar"><i style="width: {b.conf * 100}%"></i></div>
+						</div>
+					{/each}
+				{/if}
+			</div>
+			{#if detecting && ms}<div class="ms">{ms} ms ต่อภาพ</div>{/if}
+		</aside>
 	</div>
 </div>
 
@@ -115,27 +135,104 @@
 		width: 88px;
 		padding: 0;
 	}
+	.cols {
+		display: flex;
+		flex: 1;
+		gap: 12px;
+		min-height: 0;
+	}
 	.view {
 		position: relative;
 		display: grid;
-		flex: 1;
-		min-height: 0;
+		flex: none;
+		height: 100%;
+		aspect-ratio: 4 / 3;
 		overflow: hidden;
 		place-items: center;
 	}
-	/* กรอบภาพคงสัดส่วน 800x480 เพื่อให้พิกัดกรอบวัตถุ (เป็น %) ตรงกับภาพ */
+	/* กรอบภาพคงสัดส่วน 4:3 (ตรงกับภาพ 640x480) เพื่อให้พิกัดกรอบวัตถุ (เป็น %) ตรงกับภาพ */
 	.frame {
 		position: relative;
-		max-width: 100%;
-		max-height: 100%;
+		width: 100%;
 		height: 100%;
-		aspect-ratio: 5 / 3;
 	}
 	img {
 		position: absolute;
 		inset: 0;
 		width: 100%;
 		height: 100%;
+	}
+	.side {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 10px;
+		min-width: 0;
+		padding: 16px 18px;
+	}
+	.head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		font-size: 28px;
+	}
+	.head span {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+	.head b {
+		min-width: 48px;
+		padding: 0 14px;
+		border-radius: 99px;
+		background: var(--grad);
+		color: var(--ink);
+		text-align: center;
+	}
+	.items {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 10px;
+	}
+	.item {
+		flex: none;
+		padding: 10px 14px;
+		border-radius: 16px;
+		background: rgb(255 255 255 / 0.07);
+	}
+	.row {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		font-size: 28px;
+	}
+	.row b {
+		color: var(--b);
+		font-size: 26px;
+	}
+	.bar {
+		height: 8px;
+		margin-top: 6px;
+		overflow: hidden;
+		border-radius: 99px;
+		background: rgb(255 255 255 / 0.12);
+	}
+	.bar i {
+		display: block;
+		height: 100%;
+		background: var(--grad);
+	}
+	.empty {
+		margin: 60px 0;
+		color: var(--muted);
+		font-size: 26px;
+		text-align: center;
+	}
+	.ms {
+		color: var(--muted);
+		font-size: 22px;
+		text-align: center;
 	}
 	.box {
 		position: absolute;
@@ -168,20 +265,5 @@
 	}
 	.msg p {
 		margin: 0;
-	}
-	.stat {
-		position: absolute;
-		left: 16px;
-		bottom: 12px;
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		padding: 6px 16px;
-		border-radius: 99px;
-		background: rgb(10 8 30 / 0.7);
-		font-size: 24px;
-	}
-	.stat.bad {
-		color: #fda4af;
 	}
 </style>

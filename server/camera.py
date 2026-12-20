@@ -8,13 +8,19 @@ import subprocess
 import threading
 import time
 
-WIDTH, HEIGHT, FPS = 800, 480, 25
+# ขนาดที่รับจากกล้อง (SRC) กับขนาดภาพที่ส่งออก (WIDTH x HEIGHT) ต่างกันโดยตั้งใจ:
+# libcamera (ISP ซอฟต์แวร์) ไม่ย่อภาพ แต่ "ตัดกลางภาพ" จากโหมดของเซนเซอร์ให้เท่าขนาดที่ขอ
+# ขอ 800x480 หรือ 800x600 จึงได้แค่ส่วนกลางเล็กๆ (ภาพเหมือนซูมเข้า) วัดบนบอร์ดจริงแล้ว
+# 1280x960 (4:3) ให้มุมมองเต็มของเซนเซอร์ แล้วเราย่อเป็น 640x480 เอง (640x480 ขอจากกล้องตรงๆ ไม่ได้)
+SRC_W, SRC_H = 1280, 960
+WIDTH, HEIGHT, FPS = 640, 480, 25
 # ฟอร์แมต BGR: libcamera รุ่นบนบอร์ดนี้ (0.4.0, ISP ซอฟต์แวร์) ไม่รองรับ NV12 (not-negotiated) ที่ 640x480 ก็ใช้ไม่ได้
 # libcamera ไม่สนใจ framerate ใน caps (ได้ ~120 fps) จึงลดเฟรมด้วย videorate
 # gamma ของ GStreamer คือ out = in^(1/gamma): 1.67 เท่ากับ gamma 0.6 ในโค้ดเดิม
 PIPELINE = (
-    f"libcamerasrc ! video/x-raw,format=BGR,width={WIDTH},height={HEIGHT} "
+    f"libcamerasrc ! video/x-raw,format=BGR,width={SRC_W},height={SRC_H} "
     f"! videorate drop-only=true ! video/x-raw,framerate={FPS}/1 "
+    f"! videoscale ! video/x-raw,width={WIDTH},height={HEIGHT} "
     "! videoflip method=rotate-180 ! videoconvert ! videobalance saturation=1.3 "
     "! gamma gamma=1.67 ! videoconvert ! jpegenc quality=80 ! fdsink fd=1"
 )
@@ -22,10 +28,10 @@ PIPELINE = (
 
 # โหมดแก้สีใน Python (เมื่อมี OpenCV): GStreamer ส่งภาพดิบ BGR ออกท่อ แล้ว colorfix.py แก้สี + เข้ารหัส JPEG
 RAW_PIPELINE = (
-    f"libcamerasrc ! video/x-raw,format=BGR,width={WIDTH},height={HEIGHT} "
+    f"libcamerasrc ! video/x-raw,format=BGR,width={SRC_W},height={SRC_H} "
     f"! videorate drop-only=true ! video/x-raw,framerate={FPS}/1 ! fdsink fd=1"
 )
-FRAME_BYTES = WIDTH * HEIGHT * 3
+FRAME_BYTES = SRC_W * SRC_H * 3
 
 
 class Camera:
@@ -118,17 +124,20 @@ class Camera:
         from colorfix import ColorFix
         import numpy as np
         fix = ColorFix()
-        buf = bytearray()
+        buf = bytearray(FRAME_BYTES)  # ใช้บัฟเฟอร์เดิมซ้ำ ไม่สร้างก้อน 3.5 MB ใหม่ทุกเฟรม
+        view = memoryview(buf)
         while True:
-            chunk = proc.stdout.read(FRAME_BYTES - len(buf))
-            if not chunk:
+            got = 0
+            while got < FRAME_BYTES:
+                n = proc.stdout.readinto(view[got:])
+                if not n:
+                    break
+                got += n
+            if got < FRAME_BYTES:
                 break
-            buf += chunk
-            if len(buf) < FRAME_BYTES:
-                continue
-            frame = np.frombuffer(bytes(buf), np.uint8).reshape(HEIGHT, WIDTH, 3)
-            buf.clear()
-            ok, jpg = cv2.imencode(".jpg", fix(frame), [cv2.IMWRITE_JPEG_QUALITY, 80])
+            src = np.frombuffer(buf, np.uint8).reshape(SRC_H, SRC_W, 3)
+            small = cv2.resize(src, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)
+            ok, jpg = cv2.imencode(".jpg", fix(small), [cv2.IMWRITE_JPEG_QUALITY, 80])
             if ok:
                 self._publish(jpg.tobytes())
         self._finish(proc)

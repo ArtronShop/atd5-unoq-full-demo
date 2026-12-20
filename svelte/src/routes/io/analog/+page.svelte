@@ -8,7 +8,7 @@
 	const PAD = 22; // ระยะขอบบน/ล่างของกราฟ (กันป้ายตัวเลขโดนตัด)
 	const colors = ['#f472b6', '#fde047', '#22d3ee', '#34d399', '#a78bfa', '#fb923c'];
 
-	let on = $state<boolean[]>(Array(N).fill(true));
+	let on = $state<boolean[]>(Array(N).fill(false)); // ปิดทุกช่องเป็นค่าเริ่มต้น  กดเปิดทีละช่อง
 	let now = $state<number[]>(Array(N).fill(0));
 	let err = $state('');
 	let canvas: HTMLCanvasElement;
@@ -52,6 +52,11 @@
 
 	async function loop() {
 		while (alive) {
+			// ไม่มีช่องไหนเปิดอยู่ ก็ไม่ต้องอ่านค่าจากบอร์ด
+			if (!on.some(Boolean)) {
+				await new Promise((res) => setTimeout(res, 250));
+				continue;
+			}
 			const r = await api<{ ok: boolean; values: number[]; error?: string }>('/api/mcu/analog');
 			if (r.ok) {
 				err = '';
@@ -97,6 +102,7 @@
 				aria-pressed={o}
 				onclick={() => {
 					on[c] = !on[c];
+					if (on[c]) hist[c].length = 0; // เริ่มกราฟใหม่ ไม่เอาค่าเก่าตอนปิดอยู่มาต่อ
 					draw();
 				}}
 			>

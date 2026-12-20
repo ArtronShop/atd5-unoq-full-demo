@@ -1,4 +1,4 @@
 [Desktop Entry]
 Type=Application
 Name=Kiosk Mode
-Exec=chromium --kiosk --no-first-run --disable-infobars --touch-events=enabled http://localhost:7000
+Exec=chromium --kiosk --no-first-run --disable-infobars --touch-events=enabled --use-fake-ui-for-media-stream http://localhost:7000

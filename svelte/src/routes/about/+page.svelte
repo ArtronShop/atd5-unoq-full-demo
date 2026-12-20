@@ -4,6 +4,7 @@
 	import Spark from '#lib/Spark.svelte';
 	import Switch from '#lib/Switch.svelte';
 	import { api } from '#lib/api';
+	import { Power } from '@lucide/svelte';
 
 	type Disk = { path: string; total: number; used: number; free: number };
 	type Stats = {
@@ -23,6 +24,7 @@
 	let memHist = $state<number[]>([]);
 	let auto = $state(false);
 	let err = $state('');
+	let confirmExit = $state(false);
 
 	const gb = (b: number) => (b / 1024 ** 3).toFixed(1);
 	const memPct = $derived(s ? (s.mem.used / s.mem.total) * 100 : 0);
@@ -52,6 +54,11 @@
 		auto = r.on;
 	}
 
+	async function exitKiosk() {
+		confirmExit = false;
+		await api('/api/system/exit-kiosk', {});
+	}
+
 	onMount(() => {
 		api<{ on: boolean }>('/api/system/autostart').then((r) => (auto = !!r.on));
 		poll();
@@ -62,7 +69,10 @@
 
 <div class="page">
 	<Header title="เกี่ยวกับ" sub="สถานะของบอร์ด">
-		<Switch checked={auto} label="เริ่มอัตโนมัติเมื่อบูต" onchange={setAuto} />
+		<div class="actions">
+			<Switch checked={auto} label="เริ่มอัตโนมัติเมื่อบูต" onchange={setAuto} />
+			<button class="btn exit" onclick={() => (confirmExit = true)}><Power size={30} />ออกจากโปรแกรม</button>
+		</div>
 	</Header>
 
 	{#if err}<div class="err">{err}</div>{/if}
@@ -109,7 +119,52 @@
 	{/if}
 </div>
 
+{#if confirmExit}
+	<div class="overlay">
+		<div class="sheet panel">
+			<h2>ออกจากโปรแกรม?</h2>
+			<p>หน้าจอจะกลับไปที่เดสก์ท็อป เปิดกลับได้ด้วยการรีบูตบอร์ด</p>
+			<button class="btn btn-primary" onclick={exitKiosk}>ออกจากโปรแกรม</button>
+			<button class="btn" onclick={() => (confirmExit = false)}>ยกเลิก</button>
+		</div>
+	</div>
+{/if}
+
 <style>
+	.actions {
+		display: flex;
+		gap: 10px;
+	}
+	.exit {
+		color: #fda4af;
+	}
+	.overlay {
+		position: fixed;
+		inset: 0;
+		z-index: 10;
+		display: grid;
+		place-items: center;
+		background: rgb(5 4 20 / 0.82);
+	}
+	.sheet {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		width: 560px;
+		padding: 28px;
+		background: #17133a;
+	}
+	.sheet h2 {
+		margin: 0;
+		font-size: 32px;
+		text-align: center;
+	}
+	.sheet p {
+		margin: 0 0 8px;
+		color: var(--muted);
+		font-size: 24px;
+		text-align: center;
+	}
 	.page {
 		display: flex;
 		flex-direction: column;

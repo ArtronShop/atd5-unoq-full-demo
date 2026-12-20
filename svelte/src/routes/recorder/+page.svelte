@@ -1,16 +1,19 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import { Mic, Pause, Play, Square, Trash2, MicOff } from '@lucide/svelte';
+	import { Mic, Pause, Play, Square, Trash2, MicOff, X } from '@lucide/svelte';
 	import Header from '#lib/Header.svelte';
 
-	type Phase = 'idle' | 'recording' | 'paused' | 'done';
+	type Phase = 'idle' | 'recording' | 'paused';
+	/** เสียงที่อัดเก็บเป็น ArrayBuffer ใน RAM ของเบราว์เซอร์เท่านั้น (ไม่เขียนไฟล์ลงเครื่อง) */
+	type Clip = { id: number; name: string; data: ArrayBuffer; mime: string; dur: number };
 
+	const BARS = 44;
 	let phase = $state<Phase>('idle');
 	let error = $state('');
-	let elapsed = $state(0); // วินาทีที่อัดไปแล้ว (ไม่นับช่วงพัก)
-	let level = $state(0); // 0..1
-	let url = $state('');
-	let playing = $state(false);
+	let elapsed = $state(0); // วินาทีที่อัด (ไม่นับช่วงพัก)
+	let wave = $state<number[]>(Array(BARS).fill(0));
+	let clips = $state<Clip[]>([]);
+	let playingId = $state(0);
 	let pos = $state(0);
 
 	let stream: MediaStream | null = null;
@@ -20,23 +23,33 @@
 	let analyser: AnalyserNode | null = null;
 	let raf = 0;
 	let tick = 0;
-	let player = $state<HTMLAudioElement>();
+	let last = 0;
+	let saving = true; // false = ทิ้งเสียงที่อัด
+	let seq = 0;
+	let player: HTMLAudioElement | null = null;
+	let playUrl = '';
 
+	const total = $derived(clips.reduce((n, c) => n + c.data.byteLength, 0));
 	const fmt = (s: number) =>
 		`${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+	const kb = (b: number) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
 
-	function meter() {
+	function meter(t: number) {
 		if (!analyser) return;
-		const buf = new Uint8Array(analyser.fftSize);
-		analyser.getByteTimeDomainData(buf);
-		let peak = 0;
-		for (const v of buf) peak = Math.max(peak, Math.abs(v - 128) / 128);
-		level = Math.max(peak, level * 0.85);
+		if (t - last > 80) {
+			last = t;
+			const buf = new Uint8Array(analyser.fftSize);
+			analyser.getByteTimeDomainData(buf);
+			let peak = 0;
+			for (const v of buf) peak = Math.max(peak, Math.abs(v - 128) / 128);
+			wave = [...wave.slice(1), phase === 'recording' ? Math.min(1, peak * 1.6) : 0];
+		}
 		raf = requestAnimationFrame(meter);
 	}
 
 	async function start() {
 		error = '';
+		stopPlay();
 		try {
 			// ปิดตัวกรองของเบราว์เซอร์ เพื่อทดสอบสัญญาณจากไมค์จริง
 			stream = await navigator.mediaDevices.getUserMedia({
@@ -50,19 +63,29 @@
 		analyser = ctx.createAnalyser();
 		analyser.fftSize = 1024;
 		ctx.createMediaStreamSource(stream).connect(analyser);
-		raf = requestAnimationFrame(meter);
 
 		chunks = [];
+		saving = true;
 		rec = new MediaRecorder(stream);
 		rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-		rec.onstop = () => {
-			url = URL.createObjectURL(new Blob(chunks, { type: rec!.mimeType }));
-			phase = 'done';
+		const mine = rec;
+		rec.onstop = async () => {
+			const dur = elapsed;
+			const mime = mine.mimeType;
+			const parts = chunks;
+			chunks = [];
 			release();
+			phase = 'idle';
+			if (saving && parts.length) {
+				const data = await new Blob(parts, { type: mime }).arrayBuffer();
+				seq += 1;
+				clips = [{ id: seq, name: `บันทึก ${seq}`, data, mime, dur }, ...clips];
+			}
 		};
 		rec.start(250);
 		elapsed = 0;
 		phase = 'recording';
+		raf = requestAnimationFrame(meter);
 		tick = window.setInterval(() => phase === 'recording' && (elapsed += 0.1), 100);
 	}
 
@@ -74,7 +97,7 @@
 		stream = null;
 		ctx = null;
 		analyser = null;
-		level = 0;
+		wave = Array(BARS).fill(0);
 	}
 
 	function pause() {
@@ -87,89 +110,102 @@
 		}
 	}
 
-	function stop() {
+	function finish(save: boolean) {
+		saving = save;
 		rec?.stop();
 	}
 
-	function discard() {
+	function stopPlay() {
 		player?.pause();
-		if (url) URL.revokeObjectURL(url);
-		url = '';
-		playing = false;
+		player = null;
+		if (playUrl) URL.revokeObjectURL(playUrl);
+		playUrl = '';
+		playingId = 0;
 		pos = 0;
-		elapsed = 0;
-		phase = 'idle';
 	}
 
-	function toggle() {
-		if (player!.paused) player!.play();
-		else player!.pause();
+	function playClip(c: Clip) {
+		if (playingId === c.id) return stopPlay();
+		stopPlay();
+		playUrl = URL.createObjectURL(new Blob([c.data], { type: c.mime }));
+		const a = new Audio(playUrl);
+		a.ontimeupdate = () => (pos = Math.min(a.currentTime, c.dur));
+		a.onended = stopPlay;
+		a.onerror = stopPlay;
+		player = a;
+		playingId = c.id;
+		a.play().catch(stopPlay);
 	}
 
-	function seek(e: Event) {
-		pos = +(e.target as HTMLInputElement).value;
-		player!.currentTime = pos;
+	function remove(c: Clip) {
+		if (playingId === c.id) stopPlay();
+		clips = clips.filter((x) => x.id !== c.id);
 	}
 
 	onDestroy(() => {
-		if (rec && rec.state !== 'inactive') rec.onstop = null, rec.stop();
+		if (rec && rec.state !== 'inactive') (rec.onstop = null), rec.stop();
 		release();
-		if (url) URL.revokeObjectURL(url);
+		stopPlay();
 	});
 </script>
 
 <div class="page">
-	<Header title="บันทึกเสียง" sub="อัด พัก ฟังเสียง" />
+	<Header title="บันทึกเสียง" sub="เก็บใน RAM เท่านั้น" />
 
-	<div class="main panel">
-		{#if error}
-			<div class="err"><MicOff size={64} /><p>{error}</p></div>
-		{/if}
-
-		<div class="time">{fmt(phase === 'done' ? pos : elapsed)}{#if phase === 'done'}<small> / {fmt(elapsed)}</small>{/if}</div>
-
-		{#if phase === 'done'}
-			<input
-				class="range"
-				type="range"
-				min="0"
-				max={elapsed}
-				step="0.05"
-				value={pos}
-				oninput={seek}
-				style="--v: {elapsed ? (pos / elapsed) * 100 : 0}%"
-				aria-label="ตำแหน่งเสียง"
-			/>
-			<audio
-				bind:this={player}
-				src={url}
-				ontimeupdate={() => (pos = Math.min(player!.currentTime, elapsed))}
-				onplay={() => (playing = true)}
-				onpause={() => (playing = false)}
-				onended={() => ((playing = false), (pos = 0))}
-			></audio>
-		{:else}
-			<div class="meter" aria-label="ระดับเสียงไมค์">
-				<div class="bar" style="width: {Math.min(100, level * 140)}%"></div>
+	<div class="cols">
+		<section class="rec panel">
+			<div class="time" class:live={phase === 'recording'}>{fmt(elapsed)}</div>
+			<div class="state">
+				{#if phase === 'recording'}<i class="dot"></i>กำลังอัด
+				{:else if phase === 'paused'}พักอยู่
+				{:else}พร้อมอัด{/if}
 			</div>
-			<div class="hint">{phase === 'idle' ? 'แตะปุ่มอัดเพื่อเริ่ม' : phase === 'paused' ? 'พักอยู่' : 'กำลังอัด...'}</div>
-		{/if}
-	</div>
 
-	<div class="controls">
-		{#if phase === 'idle'}
-			<button class="btn btn-primary big" onclick={start}><Mic size={36} />อัดเสียง</button>
-		{:else if phase === 'recording' || phase === 'paused'}
-			<button class="btn big" onclick={pause}>
-				{#if phase === 'recording'}<Pause size={36} />พัก{:else}<Mic size={36} />อัดต่อ{/if}
-			</button>
-			<button class="btn btn-primary big" onclick={stop}><Square size={32} />หยุด</button>
-		{:else}
-			<button class="btn btn-primary big" onclick={toggle}>
-				{#if playing}<Pause size={36} />หยุดชั่วคราว{:else}<Play size={36} />ฟัง{/if}
-			</button>
-			<button class="btn big" onclick={discard}><Trash2 size={32} />ลบแล้วอัดใหม่</button>
-		{/if}
+			<div class="wave" aria-label="ระดับเสียงไมค์">
+				{#each wave as w, i (i)}
+					<i style="height: {6 + w * 94}%"></i>
+				{/each}
+			</div>
+
+			{#if error}<div class="err"><MicOff size={32} />{error}</div>{/if}
+
+			<div class="ctrl">
+				{#if phase === 'idle'}
+					<button class="recbtn" aria-label="เริ่มอัด" onclick={start}><Mic size={64} /></button>
+				{:else}
+					<button class="btn round" aria-label="ทิ้งเสียงนี้" onclick={() => finish(false)}><Trash2 size={36} /></button>
+					<button class="recbtn stop" aria-label="หยุดและบันทึก" onclick={() => finish(true)}><Square size={52} /></button>
+					<button class="btn round" aria-label={phase === 'recording' ? 'พัก' : 'อัดต่อ'} onclick={pause}>
+						{#if phase === 'recording'}<Pause size={40} />{:else}<Mic size={40} />{/if}
+					</button>
+				{/if}
+			</div>
+		</section>
+
+		<section class="clips">
+			<div class="head">
+				<span>รายการที่อัด ({clips.length})</span>
+				<small>{kb(total)} ใน RAM · หายเมื่อปิดหน้านี้</small>
+			</div>
+			<div class="list scroll">
+				{#each clips as c (c.id)}
+					{@const on = playingId === c.id}
+					<div class="row panel rise" class:active={on}>
+						<button class="ico" aria-label={on ? 'หยุดเล่น' : 'เล่น'} onclick={() => playClip(c)}>
+							{#if on}<Pause size={32} />{:else}<Play size={32} />{/if}
+						</button>
+						<div class="info">
+							<b>{c.name}</b>
+							<small>{on ? `${fmt(pos)} / ${fmt(c.dur)}` : fmt(c.dur)} · {kb(c.data.byteLength)}</small>
+							{#if on}<div class="prog"><i style="width: {c.dur ? (pos / c.dur) * 100 : 0}%"></i></div>{/if}
+						</div>
+						<button class="x" aria-label="ลบ" onclick={() => remove(c)}><X size={30} /></button>
+					</div>
+				{:else}
+					<div class="empty"><Mic size={64} /><p>ยังไม่มีเสียงที่อัด</p></div>
+				{/each}
+			</div>
+		</section>
 	</div>
 </div>
 
@@ -180,63 +216,194 @@
 		height: 100%;
 		min-height: 0;
 	}
-	.main {
+	.cols {
+		display: grid;
+		flex: 1;
+		grid-template-columns: 560px 1fr;
+		gap: 14px;
+		min-height: 0;
+	}
+	.rec {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 8px;
+		padding: 18px 24px;
+	}
+	.time {
+		font-size: 110px;
+		font-weight: 700;
+		line-height: 1.1;
+		font-variant-numeric: tabular-nums;
+	}
+	.time.live {
+		color: #fda4af;
+	}
+	.state {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		color: var(--muted);
+		font-size: 26px;
+	}
+	.dot {
+		width: 16px;
+		height: 16px;
+		border-radius: 50%;
+		background: #fb7185;
+		animation: blink 1s ease-in-out infinite;
+	}
+	@keyframes blink {
+		50% {
+			opacity: 0.2;
+		}
+	}
+	.wave {
+		display: flex;
+		flex: 1;
+		align-items: center;
+		gap: 5px;
+		width: 100%;
+		min-height: 0;
+	}
+	.wave i {
+		flex: 1;
+		min-height: 6px;
+		border-radius: 99px;
+		background: linear-gradient(var(--a), var(--b));
+		transition: height 0.08s linear;
+	}
+	.err {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		color: #fda4af;
+		font-size: 22px;
+	}
+	.ctrl {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 28px;
+		min-height: 130px;
+	}
+	.recbtn {
+		display: grid;
+		place-items: center;
+		width: 124px;
+		height: 124px;
+		border: 6px solid rgb(255 255 255 / 0.85);
+		border-radius: 50%;
+		background: #e11d48;
+		color: #fff;
+		box-shadow: 0 8px 30px rgb(225 29 72 / 0.45);
+		transition: transform 0.14s ease;
+	}
+	.recbtn:active {
+		transform: scale(0.93);
+	}
+	.round {
+		width: 96px;
+		min-height: 96px;
+		padding: 0;
+		border-radius: 50%;
+	}
+	.clips {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		min-height: 0;
+	}
+	.head {
+		display: flex;
+		flex: none;
+		align-items: baseline;
+		justify-content: space-between;
+		margin-bottom: 8px;
+		font-size: 28px;
+	}
+	.head small {
+		color: var(--muted);
+		font-size: 22px;
+	}
+	.list {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 8px;
+	}
+	.row {
+		display: flex;
+		flex: none;
+		align-items: center;
+		gap: 16px;
+		min-height: 96px;
+		padding: 0 12px 0 16px;
+	}
+	.row.active {
+		border-color: var(--b);
+	}
+	.ico {
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: 72px;
+		height: 72px;
+		border: 0;
+		border-radius: 50%;
+		background: var(--grad);
+		color: var(--ink);
+	}
+	.info {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+	}
+	.info b {
+		font-size: 28px;
+		font-weight: 500;
+	}
+	.info small {
+		color: var(--muted);
+		font-size: 22px;
+	}
+	.prog {
+		height: 8px;
+		overflow: hidden;
+		border-radius: 99px;
+		background: rgb(255 255 255 / 0.14);
+	}
+	.prog i {
+		display: block;
+		height: 100%;
+		background: var(--grad);
+	}
+	.x {
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: 72px;
+		height: 72px;
+		border: 0;
+		border-radius: 50%;
+		background: transparent;
+		color: var(--muted);
+	}
+	.x:active {
+		background: rgb(255 255 255 / 0.14);
+	}
+	.empty {
 		display: flex;
 		flex: 1;
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		gap: 24px;
-		padding: 24px 60px;
-	}
-	.time {
-		font-size: 120px;
-		font-weight: 700;
-		line-height: 1;
-		font-variant-numeric: tabular-nums;
-	}
-	.time small {
 		color: var(--muted);
-		font-size: 48px;
-		font-weight: 500;
 	}
-	.meter {
-		width: 100%;
-		height: 28px;
-		overflow: hidden;
-		border-radius: 99px;
-		background: rgb(255 255 255 / 0.12);
-	}
-	.bar {
-		height: 100%;
-		border-radius: 99px;
-		background: linear-gradient(90deg, var(--a), var(--b));
-		transition: width 0.06s linear;
-	}
-	.hint {
-		color: var(--muted);
-		font-size: 26px;
-	}
-	.err {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		color: #fda4af;
-		font-size: 26px;
-		text-align: center;
-	}
-	.err p {
+	.empty p {
 		margin: 0;
-	}
-	.controls {
-		display: flex;
-		flex: none;
-		gap: 12px;
-		margin-top: 10px;
-	}
-	.big {
-		flex: 1;
-		min-height: 100px;
-		font-size: 30px;
+		font-size: 26px;
 	}
 </style>

@@ -4,6 +4,7 @@ import os
 import platform
 import shutil
 import socket
+import time
 
 _prev = None
 HOME = os.path.expanduser("~")
@@ -114,3 +115,19 @@ def autostart_set(on):
     elif os.path.exists(AUTOSTART):
         os.remove(AUTOSTART)
     return autostart_get()
+
+
+def exit_kiosk():
+    """ปิด Chromium โหมด kiosk ของผู้ใช้นี้ เพื่อกลับไปหน้าเดสก์ท็อป
+    (เซิร์ฟเวอร์ยังทำงานต่อ  เปิดกลับได้ด้วยการรีบูตหรือรัน chromium ใหม่)
+    หน่วงครึ่งวินาทีเพื่อให้ตอบกลับหน้าเว็บทันก่อนที่เบราว์เซอร์จะถูกปิด
+    รูปแบบ pattern ขึ้นต้นด้วย ^ เพื่อไม่ไปตรงกับ shell ที่เรียก"""
+    import subprocess
+    import threading
+
+    def run():
+        time.sleep(0.5)
+        subprocess.run(["pkill", "-TERM", "-u", str(os.getuid()), "-f",
+                        r"^/usr/lib/chromium/chromium .*--kiosk"], check=False)
+    threading.Thread(target=run, daemon=True).start()
+    return {"ok": True}

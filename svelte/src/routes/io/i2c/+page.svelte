@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { LoaderCircle, ScanSearch } from '@lucide/svelte';
 	import { api } from '#lib/api';
+	import Select from '#lib/Select.svelte';
 
 	const channels = [
-		{ v: 0, name: 'ช่อง 0 · Wire (D20 SDA / D21 SCL)' },
-		{ v: 1, name: 'ช่อง 1 · Wire1 (ขั้ว Qwiic)' },
-		{ v: 2, name: 'ช่อง 2 · Wire2 (A4 SDA / A5 SCL)' }
+		{ v: 0, name: 'ช่อง 0 · Wire (D20/D21)' },
+		{ v: 1, name: 'ช่อง 1 · Wire1 (Qwiic)' },
+		{ v: 2, name: 'ช่อง 2 · Wire2 (A4/A5)' }
 	];
 
 	// ที่อยู่ที่พบบ่อย ใช้เป็นคำใบ้เท่านั้น (อุปกรณ์หลายชนิดใช้ที่อยู่ซ้ำกัน)
@@ -37,21 +38,19 @@
 </script>
 
 <div class="page">
-
-	<div class="bar">
-		<select bind:value={channel} aria-label="เลือกช่อง I2C" disabled={busy}>
-			{#each channels as c (c.v)}<option value={c.v}>{c.name}</option>{/each}
-		</select>
+	<div class="side">
+		<div class="lbl">เลือกช่อง I2C</div>
+		<Select bind:value={channel} options={channels} label="เลือกช่อง I2C" disabled={busy} />
 		<button class="btn btn-primary scan" disabled={busy} onclick={scan}>
-			{#if busy}<LoaderCircle class="spin" size={34} />กำลังสแกน{:else}<ScanSearch size={34} />สแกน{/if}
+			{#if busy}<LoaderCircle class="spin" size={34} />กำลังสแกน{:else}<ScanSearch size={34} />เริ่มสแกน{/if}
 		</button>
+		{#if err}<div class="err">{err}</div>{/if}
+		<p class="note">สแกนที่อยู่ 0x01–0x7E ของช่องที่เลือก<br />A4/A5 ใช้ร่วมกับ Analog</p>
 	</div>
-
-	{#if err}<div class="err">{err}</div>{/if}
 
 	<div class="result panel scroll">
 		{#if found === null}
-			<p class="empty">{busy ? 'กำลังสแกนที่อยู่ 0x01–0x7E...' : 'เลือกช่องแล้วกดสแกน'}</p>
+			<p class="empty">{busy ? 'กำลังสแกนที่อยู่ 0x01–0x7E...' : 'เลือกช่องแล้วกดเริ่มสแกน'}</p>
 		{:else if found.length === 0}
 			<p class="empty">ไม่พบอุปกรณ์บนช่อง {scanned}</p>
 		{:else}
@@ -70,42 +69,40 @@
 
 <style>
 	.page {
-		display: flex;
-		flex-direction: column;
+		display: grid;
+		grid-template-columns: 440px 1fr;
+		gap: 12px;
 		height: 100%;
 		min-height: 0;
 	}
-	.bar {
+	.side {
 		display: flex;
-		flex: none;
+		flex-direction: column;
 		gap: 12px;
-		margin-bottom: 10px;
 	}
-	select {
-		flex: 1;
-		height: 88px;
-		padding: 0 24px;
-		border: 1px solid var(--line);
-		border-radius: 24px;
-		background-color: #1b1740;
-		color: var(--text);
-		font-family: inherit;
-		font-size: 26px;
+	.lbl {
+		color: var(--muted);
+		font-size: 24px;
 	}
 	.scan {
-		min-width: 260px;
+		min-height: 100px;
+		font-size: 28px;
+	}
+	.note {
+		margin: auto 0 0;
+		color: var(--muted);
+		font-size: 22px;
 	}
 	.err {
-		margin-bottom: 8px;
 		color: #fda4af;
 		font-size: 24px;
 	}
 	.result {
-		flex: 1;
+		min-width: 0;
 		padding: 16px 20px;
 	}
 	.empty {
-		margin: 80px 0;
+		margin: 120px 0;
 		color: var(--muted);
 		font-size: 28px;
 		text-align: center;
@@ -116,7 +113,7 @@
 	}
 	.list {
 		display: grid;
-		grid-template-columns: repeat(3, 1fr);
+		grid-template-columns: repeat(2, 1fr);
 		gap: 10px;
 	}
 	.dev {

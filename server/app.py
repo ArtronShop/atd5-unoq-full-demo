@@ -114,6 +114,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/bt/connect": lambda: wireless.bt_connect(str(b.get("mac", ""))),
             "/api/bt/disconnect": lambda: wireless.bt_disconnect(str(b.get("mac", ""))),
             "/api/system/autostart": lambda: {"on": system.autostart_set(bool(b.get("on")))},
+            "/api/system/exit-kiosk": system.exit_kiosk,
             "/api/mcu/flash": lambda: mcu.flash(),
             "/api/mcu/io/mode": lambda: self._mcu_result(lambda: mcu.io_mode(b.get("pin"), b.get("mode"))),
             "/api/mcu/io/write": lambda: self._mcu_result(lambda: mcu.io_write(b.get("pin"), b.get("value"))),

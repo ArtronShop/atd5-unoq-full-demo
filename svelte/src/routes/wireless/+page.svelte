@@ -9,7 +9,6 @@
 	type Status = { state: string; ssid: string; ip: string };
 	type Dev = { mac: string; name: string; paired: boolean; connected: boolean };
 
-	let tab = $state<'wifi' | 'bt'>('wifi');
 	let status = $state<Status | null>(null);
 	let nets = $state<Net[]>([]);
 	let scanning = $state(false);
@@ -97,67 +96,72 @@
 <div class="page">
 	<Header title="ไร้สาย" sub="WiFi และบลูทูธ" />
 
-	<div class="tabs">
-		<button class="btn tab" class:on={tab === 'wifi'} onclick={() => (tab = 'wifi')}><Wifi size={32} />WiFi</button>
-		<button class="btn tab" class:on={tab === 'bt'} onclick={() => (tab = 'bt')}><Bluetooth size={32} />บลูทูธ</button>
-		<span class="grow"></span>
-		{#if tab === 'wifi'}
-			<button class="btn" disabled={scanning} onclick={scan}>
-				<RefreshCw class={scanning ? 'spin' : ''} size={30} />{scanning ? 'กำลังสแกน' : 'สแกน'}
-			</button>
-		{:else}
-			<button class="btn" disabled={!bt?.powered || btBusy === 'scan'} onclick={btScan}>
-				<RefreshCw class={btBusy === 'scan' ? 'spin' : ''} size={30} />{btBusy === 'scan' ? 'กำลังค้นหา' : 'ค้นหา'}
-			</button>
-			<button class="btn" onclick={btPower}><Power size={30} />{bt?.powered ? 'ปิดบลูทูธ' : 'เปิดบลูทูธ'}</button>
-		{/if}
-	</div>
-
-	{#if tab === 'wifi' && status}
-		<div class="status panel">
-			{#if status.state === 'connected'}
-				เชื่อมต่อ <b>{status.ssid}</b> · {status.ip}
-			{:else}
-				ยังไม่ได้เชื่อมต่อ WiFi
-			{/if}
-		</div>
-	{/if}
 	{#if note}<div class="note">{note}</div>{/if}
 
-	<div class="list scroll">
-		{#if tab === 'wifi'}
-			{#each nets as n (n.ssid)}
-				{@const Sig = n.signal > 66 ? Wifi : n.signal > 33 ? WifiHigh : WifiLow}
-				<button class="row panel" class:active={n.active} disabled={busy} onclick={() => tap(n)}>
-					<Sig size={40} />
-					<span class="name">{n.ssid}</span>
-					{#if n.active}<span class="tag">เชื่อมต่ออยู่</span>
-					{:else if n.saved}<span class="tag dim">บันทึกไว้</span>{/if}
-					{#if n.secure}<Lock size={28} />{/if}
+	<div class="cols">
+		<section class="col">
+			<div class="bar">
+				<h2><Wifi size={34} />WiFi</h2>
+				<button class="btn" disabled={scanning} onclick={scan}>
+					<RefreshCw class={scanning ? 'spin' : ''} size={28} />{scanning ? 'กำลังสแกน' : 'สแกน'}
 				</button>
-			{:else}
-				<p class="empty">{scanning ? 'กำลังสแกน...' : 'ไม่พบเครือข่าย'}</p>
-			{/each}
-		{:else if !bt}
-			<p class="empty">กำลังโหลด...</p>
-		{:else if !bt.ok}
-			<p class="empty">{bt.error}</p>
-		{:else if !bt.powered}
-			<p class="empty">บลูทูธปิดอยู่</p>
-		{:else}
-			{#each bt.devices as d (d.mac)}
-				<button class="row panel" class:active={d.connected} disabled={!!btBusy} onclick={() => btToggle(d)}>
-					{#if d.connected}<BluetoothConnected size={40} />{:else}<Bluetooth size={40} />{/if}
-					<span class="name">{d.name}<small>{d.mac}</small></span>
-					{#if btBusy === d.mac}<span class="tag dim">กำลังทำงาน...</span>
-					{:else if d.connected}<span class="tag">เชื่อมต่ออยู่ · แตะเพื่อตัด</span>
-					{:else if d.paired}<span class="tag dim">จับคู่แล้ว · แตะเพื่อเชื่อม</span>
-					{:else}<span class="tag dim">แตะเพื่อจับคู่</span>{/if}
+			</div>
+			{#if status}
+				<div class="status panel">
+					{#if status.state === 'connected'}
+						เชื่อมต่อ <b>{status.ssid}</b> · {status.ip}
+					{:else}
+						ยังไม่ได้เชื่อมต่อ WiFi
+					{/if}
+				</div>
+			{/if}
+			<div class="list scroll">
+				{#each nets as n (n.ssid)}
+					{@const Sig = n.signal > 66 ? Wifi : n.signal > 33 ? WifiHigh : WifiLow}
+					<button class="row panel" class:active={n.active} disabled={busy} onclick={() => tap(n)}>
+						<Sig size={36} />
+						<span class="name">{n.ssid}</span>
+						{#if n.active}<span class="tag">เชื่อมต่ออยู่</span>
+						{:else if n.saved}<span class="tag dim">บันทึกไว้</span>{/if}
+						{#if n.secure}<Lock size={26} />{/if}
+					</button>
+				{:else}
+					<p class="empty">{scanning ? 'กำลังสแกน...' : 'ไม่พบเครือข่าย'}</p>
+				{/each}
+			</div>
+		</section>
+
+		<section class="col">
+			<div class="bar">
+				<h2><Bluetooth size={34} />บลูทูธ</h2>
+				<button class="btn" disabled={!bt?.powered || btBusy === 'scan'} onclick={btScan}>
+					<RefreshCw class={btBusy === 'scan' ? 'spin' : ''} size={28} />{btBusy === 'scan' ? 'กำลังค้นหา' : 'ค้นหา'}
 				</button>
-			{:else}
-				<p class="empty">ยังไม่พบอุปกรณ์ กด "ค้นหา" (ตั้งอุปกรณ์เป็นโหมดจับคู่ก่อน)</p>
-			{/each}
-		{/if}
+				<button class="btn" onclick={btPower}><Power size={28} />{bt?.powered ? 'ปิด' : 'เปิด'}</button>
+			</div>
+			<div class="list scroll">
+				{#if !bt}
+					<p class="empty">กำลังโหลด...</p>
+				{:else if !bt.ok}
+					<p class="empty">{bt.error}</p>
+				{:else if !bt.powered}
+					<p class="empty">บลูทูธปิดอยู่</p>
+				{:else}
+					{#each bt.devices as d (d.mac)}
+						<button class="row panel" class:active={d.connected} disabled={!!btBusy} onclick={() => btToggle(d)}>
+							{#if d.connected}<BluetoothConnected size={36} />{:else}<Bluetooth size={36} />{/if}
+							<span class="name">{d.name}<small>{d.mac}</small></span>
+							{#if btBusy === d.mac}<span class="tag dim">กำลังทำงาน...</span>
+							{:else if d.connected}<span class="tag">เชื่อมต่อ · แตะเพื่อตัด</span>
+							{:else if d.paired}<span class="tag dim">จับคู่แล้ว</span>
+							{:else}<span class="tag dim">แตะเพื่อจับคู่</span>{/if}
+						</button>
+					{:else}
+						<p class="empty">ยังไม่พบอุปกรณ์ กด "ค้นหา"<br />(ตั้งอุปกรณ์เป็นโหมดจับคู่ก่อน)</p>
+					{/each}
+				{/if}
+			</div>
+		</section>
 	</div>
 </div>
 
@@ -189,26 +193,47 @@
 		height: 100%;
 		min-height: 0;
 	}
-	.tabs {
+	.cols {
+		display: grid;
+		flex: 1;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		gap: 14px;
+		min-height: 0;
+	}
+	.col {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		min-height: 0;
+	}
+	.bar {
 		display: flex;
 		flex: none;
+		align-items: center;
 		gap: 10px;
 		margin-bottom: 10px;
 	}
-	.grow {
+	.bar h2 {
+		display: flex;
 		flex: 1;
-	}
-	.tab.on {
-		border-color: transparent;
-		background: var(--grad);
-		color: var(--ink);
+		align-items: center;
+		gap: 12px;
+		margin: 0;
+		font-size: 32px;
 		font-weight: 600;
+	}
+	.bar .btn {
+		min-height: 72px;
+		padding: 0 20px;
 	}
 	.status {
 		flex: none;
-		padding: 12px 24px;
+		overflow: hidden;
+		padding: 12px 20px;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		margin-bottom: 10px;
-		font-size: 26px;
+		font-size: 24px;
 	}
 	.note {
 		flex: none;
@@ -228,10 +253,10 @@
 		align-items: center;
 		gap: 18px;
 		min-height: 88px;
-		padding: 0 24px;
+		padding: 0 20px;
 		color: var(--text);
 		font-family: inherit;
-		font-size: 28px;
+		font-size: 26px;
 		text-align: left;
 	}
 	.row:active {
@@ -253,6 +278,7 @@
 		font-size: 24px;
 	}
 	.tag {
+		flex: none;
 		color: var(--b);
 		font-size: 24px;
 	}

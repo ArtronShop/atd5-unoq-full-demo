@@ -7,7 +7,7 @@
 
 	type Phase = 'idle' | 'recording' | 'paused';
 	/** เสียงที่อัดเก็บเป็น ArrayBuffer ใน RAM ของเบราว์เซอร์เท่านั้น (ไม่เขียนไฟล์ลงเครื่อง) */
-	type Clip = { id: number; name: string; data: ArrayBuffer; mime: string; dur: number };
+	type Clip = { id: number; name: string; data: ArrayBuffer; mime: string; dur: number; gain: number };
 
 	const BARS = 44;
 	let phase = $state<Phase>('idle');
@@ -37,6 +37,41 @@
 	let saving = true; // false = ทิ้งเสียงที่อัด
 	let seq = 0;
 	let player: HTMLAudioElement | null = null;
+	let pCtx: AudioContext | null = null; // วงจรเล่นกลับ (มีตัวเร่งเสียง)
+
+	// เร่งเสียงตอนเล่นกลับ: ไมค์บนบอร์ดเบา จึงวัดความดังของคลิปแล้วขยายให้ดังใกล้เคียงวิทยุ
+	let boostOn = $state(localStorage.getItem('atd5.boost') !== '0');
+	$effect(() => localStorage.setItem('atd5.boost', boostOn ? '1' : '0'));
+	const TARGET = 0.6; // ระดับยอดเสียงเป้าหมาย (0..1) ใช้เปอร์เซนไทล์ 99 กันไม่ให้เสียงสะดุ้งหรือคลิกครั้งเดียวมากำหนดเกน
+	const MAX_GAIN = 12; // เกนสูงสุด ~ +21.6 dB กันขยายเสียงรบกวนจนล้น
+
+	/** ถอดรหัสคลิปแล้วคำนวณเกนที่ทำให้เสียงดังถึงระดับเป้าหมาย (ไม่ลดเสียงที่ดังอยู่แล้ว) */
+	async function gainFor(data: ArrayBuffer): Promise<number> {
+		try {
+			const dc = new OfflineAudioContext(1, 1, 48000);
+			const buf = await dc.decodeAudioData(data.slice(0));
+			const bins = new Uint32Array(1001);
+			let n = 0;
+			for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+				for (const v of buf.getChannelData(ch)) {
+					bins[Math.min(1000, Math.floor(Math.abs(v) * 1000))]++;
+					n++;
+				}
+			}
+			let acc = 0;
+			let p99 = 1;
+			for (let i = 0; i <= 1000; i++) {
+				acc += bins[i];
+				if (acc >= n * 0.99) {
+					p99 = Math.max(i, 1) / 1000;
+					break;
+				}
+			}
+			return Math.max(1, Math.min(MAX_GAIN, TARGET / p99));
+		} catch {
+			return 1;
+		}
+	}
 	let playUrl = '';
 
 	const total = $derived(clips.reduce((n, c) => n + c.data.byteLength, 0));
@@ -112,7 +147,8 @@
 			if (saving && parts.length) {
 				const data = await new Blob(parts, { type: mime }).arrayBuffer();
 				seq += 1;
-				clips = [{ id: seq, name: `บันทึก ${seq}`, data, mime, dur }, ...clips];
+				const gain = await gainFor(data);
+				clips = [{ id: seq, name: `บันทึก ${seq}`, data, mime, dur, gain }, ...clips];
 			}
 		};
 		rec.start(250);
@@ -151,6 +187,8 @@
 	function stopPlay() {
 		player?.pause();
 		player = null;
+		pCtx?.close();
+		pCtx = null;
 		if (playUrl) URL.revokeObjectURL(playUrl);
 		playUrl = '';
 		playingId = 0;
@@ -162,6 +200,20 @@
 		stopPlay();
 		playUrl = URL.createObjectURL(new Blob([c.data], { type: c.mime }));
 		const a = new Audio(playUrl);
+		if (boostOn && c.gain > 1.05) {
+			// เสียง -> เกน -> ลิมิตเตอร์ (กันเสียงแตกเมื่อขยาย) -> ลำโพง
+			pCtx = new AudioContext();
+			const g = pCtx.createGain();
+			g.gain.value = c.gain;
+			const lim = pCtx.createDynamicsCompressor();
+			lim.threshold.value = -3;
+			lim.knee.value = 0;
+			lim.ratio.value = 20;
+			lim.attack.value = 0.003;
+			lim.release.value = 0.1;
+			pCtx.createMediaElementSource(a).connect(g).connect(lim).connect(pCtx.destination);
+			pCtx.resume();
+		}
 		a.ontimeupdate = () => (pos = Math.min(a.currentTime, c.dur));
 		a.onended = stopPlay;
 		a.onerror = stopPlay;
@@ -226,8 +278,11 @@
 
 		<section class="clips">
 			<div class="head">
-				<span>รายการที่อัด ({clips.length})</span>
-				<small>{kb(total)} ใน RAM · หายเมื่อปิดหน้านี้</small>
+				<div class="ttl">
+					<span>รายการที่อัด ({clips.length})</span>
+					<small>{kb(total)} ใน RAM · หายเมื่อปิดหน้านี้</small>
+				</div>
+				<Switch checked={boostOn} label="เร่งเสียงเล่นกลับ" onchange={(v) => (boostOn = v)} />
 			</div>
 			<div class="list scroll">
 				{#each clips as c (c.id)}
@@ -238,7 +293,7 @@
 						</button>
 						<div class="info">
 							<b>{c.name}</b>
-							<small>{on ? `${fmt(pos)} / ${fmt(c.dur)}` : fmt(c.dur)} · {kb(c.data.byteLength)}</small>
+							<small>{on ? `${fmt(pos)} / ${fmt(c.dur)}` : fmt(c.dur)} · {kb(c.data.byteLength)}{boostOn && c.gain > 1.05 ? ` · เร่ง +${(20 * Math.log10(c.gain)).toFixed(0)} dB` : ''}</small>
 							{#if on}<div class="prog"><i style="width: {c.dur ? (pos / c.dur) * 100 : 0}%"></i></div>{/if}
 						</div>
 						<button class="x" aria-label="ลบ" onclick={() => remove(c)}><X size={30} /></button>
@@ -381,10 +436,16 @@
 	.head {
 		display: flex;
 		flex: none;
-		align-items: baseline;
+		align-items: center;
 		justify-content: space-between;
+		gap: 12px;
 		margin-bottom: 8px;
 		font-size: 28px;
+	}
+	.ttl {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
 	}
 	.head small {
 		color: var(--muted);

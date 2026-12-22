@@ -11,6 +11,7 @@ import select
 import signal
 import socket
 import sys
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -288,6 +289,14 @@ def main():
     ThreadingHTTPServer.daemon_threads = True
     srv = ThreadingHTTPServer(("0.0.0.0" if a.lan else "127.0.0.1", a.port), Handler)
     print(f"ATD5 server: http://{'0.0.0.0' if a.lan else '127.0.0.1'}:{a.port}  web={os.path.realpath(a.web)}", flush=True)
+    # โหลด OpenCV ล่วงหน้าเบื้องหลัง: import ครั้งแรกบนบอร์ดนี้ใช้ ~5.5 วินาที ถ้ารอให้ผู้ใช้เปิดหน้ากล้องก่อน
+    # จะรอนาน (วัดบนบอร์ดจริง: เปิดกล้องครั้งแรกหลังเซิร์ฟเวอร์เริ่ม 6.1 วินาที เทียบกับ 0.7 วินาทีเมื่อโหลดแล้ว)
+    # หน่วง 20 วินาทีให้ช่วงบูตไม่ติดขัด ถ้ามีคนเปิดกล้องก่อนก็ใช้ล็อกเดียวกัน รอแค่ส่วนที่เหลือ
+    # แลกกับ RAM ที่กินค้างราว 100-150 MB (ตั้ง ATD5_PRELOAD=0 เพื่อปิด)
+    if os.environ.get("ATD5_PRELOAD", "1") != "0":
+        preload = threading.Timer(20, detect.available)
+        preload.daemon = True  # ไม่ให้ค้างตอนสั่งหยุดเซิร์ฟเวอร์
+        preload.start()
     # stop.sh ส่ง SIGTERM: แปลงเป็นการออกปกติ เพื่อให้ปิด gst-launch ของกล้องก่อน
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f472b6"/>
+      <stop offset="0.55" stop-color="#a78bfa"/>
+      <stop offset="1" stop-color="#67e8f9"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#g)"/>
+  <!-- ชิป: ตัวบอร์ด + ขา 4 ด้าน -->
+  <g stroke="#140c2c" stroke-width="6" stroke-linecap="round">
+    <path d="M48 22v14M64 22v14M80 22v14M48 92v14M64 92v14M80 92v14M22 48h14M22 64h14M22 80h14M92 48h14M92 64h14M92 80h14"/>
+  </g>
+  <rect x="36" y="36" width="56" height="56" rx="10" fill="#140c2c"/>
+  <circle cx="64" cy="64" r="14" fill="none" stroke="#fff" stroke-width="6"/>
+  <circle cx="64" cy="64" r="4" fill="#fff"/>
+</svg>

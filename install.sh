@@ -5,7 +5,7 @@
 # และถามรหัสผ่านของผู้ใช้ที่หน้าจอ  สคริปต์นี้ไม่เก็บและไม่ส่งรหัสผ่านที่ไหน
 #
 # ตัวเลือก:
-#   --skip=a,b,c     ข้ามบางขั้น: apt group audio(ตรวจเสียง) app locker idle mcu
+#   --skip=a,b,c     ข้ามบางขั้น: apt group audio(ตรวจเสียง) app shortcut locker idle mcu
 #   --with-usb-host  ติดตั้งโหมด USB host ของพอร์ต USB-C ด้วย (ปกติไม่ลง)
 #   --restart-kiosk  สั่งเปิดหน้าจอ kiosk ใหม่ทันที (ปกติให้รีบูตเอง)
 #   --uninstall      เอาออก: หยุดเซิร์ฟเวอร์ ลบรายการเริ่มอัตโนมัติ คืน kiosk เดิม (ไม่ลบแอปและไม่ถอนแพ็กเกจ)
@@ -53,6 +53,7 @@ if [ "$UNINSTALL" = 1 ]; then
 	[ -x "$DEST/stop.sh" ] && PORT=$PORT "$DEST/stop.sh" || info "ไม่มีเซิร์ฟเวอร์ที่เปิดอยู่"
 	step "ลบรายการเริ่มอัตโนมัติ"
 	rm -f "$AUTOSTART/atd5-server.desktop" "$AUTOSTART/idle-blank.desktop"
+	rm -f "$HOME/.local/share/applications/atd5-unoq.desktop" "$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")/ATD5.desktop"
 	if [ -f "$AUTOSTART/kiosk.desktop.atd5-backup" ]; then
 		mv -f "$AUTOSTART/kiosk.desktop.atd5-backup" "$AUTOSTART/kiosk.desktop"
 		info "คืน kiosk.desktop เดิมแล้ว"
@@ -149,6 +150,27 @@ if [ -f "$AUTOSTART/kiosk.desktop" ] && ! grep -q "localhost:$PORT" "$AUTOSTART/
 fi
 cp "$DEST/board-setup/kiosk.desktop" "$AUTOSTART/kiosk.desktop"
 info "$AUTOSTART/kiosk.desktop"
+
+# ---------- 5b) ทางลัดโปรแกรม (เมนูแอป + เดสก์ท็อป) ----------
+if ! skipped shortcut; then
+	step "ทางลัดโปรแกรม ATD5 (เมนูแอปและเดสก์ท็อป)"
+	chmod +x "$DEST/board-setup/atd5-launch.sh" "$DEST/board-setup/restart-kiosk.sh"
+	APPDIR="$HOME/.local/share/applications"
+	mkdir -p "$APPDIR"
+	sed "s|@DEST@|$DEST|g" "$DEST/board-setup/atd5.desktop" > "$APPDIR/atd5-unoq.desktop"
+	chmod +x "$APPDIR/atd5-unoq.desktop"
+	info "$APPDIR/atd5-unoq.desktop"
+	command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPDIR" 2>/dev/null || true
+	DESKTOP_DIR="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
+	if [ -d "$DESKTOP_DIR" ]; then
+		cp "$APPDIR/atd5-unoq.desktop" "$DESKTOP_DIR/ATD5.desktop"
+		chmod +x "$DESKTOP_DIR/ATD5.desktop"  # XFCE เปิดทางลัดบนเดสก์ท็อปได้เมื่อไฟล์เป็น executable
+		command -v gio >/dev/null 2>&1 && gio set "$DESKTOP_DIR/ATD5.desktop" metadata::trusted true 2>/dev/null || true
+		info "$DESKTOP_DIR/ATD5.desktop"
+	else
+		info "ไม่มีโฟลเดอร์เดสก์ท็อป ข้ามไอคอนบนเดสก์ท็อป"
+	fi
+fi
 
 if ! skipped locker; then
 	step "ปิดตัวล็อกหน้าจอ (light-locker) ไม่ให้จอค้างที่หน้า login"

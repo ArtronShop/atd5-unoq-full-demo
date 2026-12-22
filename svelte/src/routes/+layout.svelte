@@ -17,7 +17,7 @@
 	});
 </script>
 
-<div class="app" style="--a: {colors.a}; --b: {colors.b};">
+<div class={["app", { home: page.url.pathname === '/' }]} style="--a: {colors.a}; --b: {colors.b};">
 	<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
 
 	{#if page.url.pathname !== '/'}
@@ -99,6 +99,11 @@
 	height: 50vw;
 	background: radial-gradient(closest-side, rgb(99 60 200 / 0.25), transparent);
 	animation-duration: 26s;
+}
+
+/* หน้าแรก: หยุดพื้นหลังขยับ ลดภาระ GPU (หน้าอื่นยังขยับตามเดิม) */
+.home .aurora i {
+	animation-play-state: paused;
 }
 
 @keyframes drift {

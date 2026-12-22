@@ -65,7 +65,7 @@ amixer -c0 cset iface=MIXER,name='TX_DEC0 Volume' 100
 
 ตัวควบคุม `Mic Jack` อ่านได้อย่างเดียว ผู้ใช้สั่งเปลี่ยนค่าเองไม่ได้ จึงต้องแก้ที่ไฟล์ UCM
 
-### วิธีแก้: สคริปต์ `board-setup/microphone.sh`
+### วิธีแก้: สคริปต์ `reference/microphone.sh` (เลิกใช้ ดู ATD5-UnoQ-driver/audio-fix)
 
 ไฟล์ `/home/arduino/ArduinoApps/atd5-unoq-full-demo/board-setup/microphone.sh` ทำสามอย่าง ทั้งหมดอยู่ในโฟลเดอร์ของผู้ใช้ ไม่แก้ไฟล์ใต้ `/usr` หรือ `/etc`:
 

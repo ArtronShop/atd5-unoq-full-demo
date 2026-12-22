@@ -93,7 +93,7 @@ echo start | sudo tee /sys/class/remoteproc/remoteproc1/state
 
 | ไฟล์ | ที่มา | ทดสอบแล้ว |
 |---|---|---|
-| `microphone.sh` | ของโปรเจกต์เดิม กู้ได้ครบ | ผ่านบนบอร์ดเก่า ตัวติดตั้งไดรเวอร์รุ่นใหม่ทำเรื่องเดียวกันแล้ว |
+| `reference/microphone.sh` | ของโปรเจกต์เดิม กู้ได้ครบ | ผ่านบนบอร์ดเก่า **เลิกใช้และย้ายมาไว้ใน `reference/` แล้ว** (23 ธ.ค. 2026) เพราะเขียนไฟล์ชุดเดียวกับ `audio-fix/install.sh` ของ ATD5-UnoQ-driver (ucm2-imola, imola-mic.conf, 52-imola-mic-format.conf) ถ้ารันทั้งสองตัวจะชนกัน เรื่องเสียงทั้งหมดเป็นหน้าที่ของไดรเวอร์ |
 | `idle-blank.py` | กู้จากประวัติแชต ฉบับสุดท้าย | ผ่านบนบอร์ดเก่า |
 | `install-usb-host-mode.sh` | เขียนเดือน พ.ย. | service ทำงานบนบอร์ดนี้ ยังไม่ได้ยืนยันผลของจัมเปอร์ |
 | `kiosk.desktop`, `idle-blank.desktop`, `light-locker.desktop` | เขียนใหม่ตามค่าที่ใช้บนบอร์ดเก่า | ไฟล์ชุดนี้ยังไม่ได้ลงบอร์ด |

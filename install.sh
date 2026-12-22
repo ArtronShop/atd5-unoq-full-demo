@@ -5,13 +5,13 @@
 # และถามรหัสผ่านของผู้ใช้ที่หน้าจอ  สคริปต์นี้ไม่เก็บและไม่ส่งรหัสผ่านที่ไหน
 #
 # ตัวเลือก:
-#   --skip=a,b,c     ข้ามบางขั้น: apt group audio app locker idle mcu
+#   --skip=a,b,c     ข้ามบางขั้น: apt group audio(ตรวจเสียง) app locker idle mcu
 #   --with-usb-host  ติดตั้งโหมด USB host ของพอร์ต USB-C ด้วย (ปกติไม่ลง)
 #   --restart-kiosk  สั่งเปิดหน้าจอ kiosk ใหม่ทันที (ปกติให้รีบูตเอง)
 #   --uninstall      เอาออก: หยุดเซิร์ฟเวอร์ ลบรายการเริ่มอัตโนมัติ คืน kiosk เดิม (ไม่ลบแอปและไม่ถอนแพ็กเกจ)
 #
 # สิ่งที่สคริปต์นี้ไม่ทำ: ไม่เรียก arduino-linux-config carrier, ไม่แตะ ~/ArduinoApps,
-# ไม่อัปเดต kernel, ไม่ยุ่งกับการตั้งค่าการ์ดเสียง (ถ้ามี board-setup/audio-setup.sh จะเรียกให้)
+# ไม่อัปเดต kernel, ไม่ยุ่งกับการตั้งค่าการ์ดเสียง (ตรวจอย่างเดียว การตั้งค่าเป็นของตัวติดตั้ง ATD5-UnoQ-driver)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -111,13 +111,20 @@ if ! skipped app; then
 	chmod +x "$DEST/run.sh" "$DEST/stop.sh" "$DEST/install.sh"
 fi
 
-# ---------- 4) การ์ดเสียง (ของแยก) ----------
+# ---------- 4) ตรวจการ์ดเสียง (ตรวจอย่างเดียว ไม่แก้อะไร) ----------
+# การตั้งค่าเสียงทั้งหมด (DSP firmware, เสียงออก 16-bit, ไมค์) เป็นหน้าที่ของตัวติดตั้งไดรเวอร์
+# ATD5-UnoQ-driver (audio-fix/) ที่ลูกค้าต้องรันอยู่แล้ว ตัวนี้ไม่เขียนไฟล์เสียงซ้ำเพื่อไม่ให้ชนกัน
 if ! skipped audio; then
-	step "การ์ดเสียง"
-	if [ -x "$DEST/board-setup/audio-setup.sh" ]; then
-		"$DEST/board-setup/audio-setup.sh"
+	step "ตรวจการ์ดเสียง (ตั้งค่าโดยตัวติดตั้งไดรเวอร์ ATD5-UnoQ-driver)"
+	AUDIO_OK=1
+	grep -q '^ *[0-9]' /proc/asound/cards 2>/dev/null || { info "ยังไม่พบการ์ดเสียง"; AUDIO_OK=0; }
+	WPD="$HOME/.config/wireplumber/wireplumber.conf.d"
+	[ -f "$WPD/51-imola-audio-format.conf" ] && [ -f "$WPD/52-imola-mic-format.conf" ] || { info "ยังไม่พบค่าตั้งเสียงออก/ไมค์ของไดรเวอร์"; AUDIO_OK=0; }
+	if [ "$AUDIO_OK" = 1 ]; then
+		info "พบการ์ดเสียงและค่าตั้งเสียงของไดรเวอร์แล้ว"
 	else
-		info "ข้าม: ไม่มี board-setup/audio-setup.sh (การ์ดเสียงจัดการด้วยสคริปต์แยกต่างหาก)"
+		info "เสียงหรือไมค์อาจใช้ไม่ได้ ให้รันตัวติดตั้งไดรเวอร์ก่อน แล้วเลือกขั้นเสียงเป็น yes:"
+		info "  cd ATD5-UnoQ-driver && sudo sh install.sh   (แล้วรีบูต)"
 	fi
 fi
 

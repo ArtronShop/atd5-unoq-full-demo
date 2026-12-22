@@ -43,13 +43,8 @@ info() { printf '   %s\n' "$*"; }
 [ "$(uname -m)" = aarch64 ] || { echo "สคริปต์นี้สำหรับ Arduino UNO Q (aarch64) เครื่องนี้เป็น $(uname -m)" >&2; exit 1; }
 
 restart_kiosk() {
-	# เปิด Chromium ตามบรรทัด Exec ของ kiosk.desktop ที่ติดตั้ง (ต้องมีหน้าจอ X ทำงานอยู่)
-	local exec_line
-	exec_line="$(grep -m1 '^Exec=' "$AUTOSTART/kiosk.desktop" | cut -d= -f2-)"
-	pkill -u "$USER" -f '^/usr/lib/chromium/chromium .*--kiosk' 2>/dev/null || true
-	sleep 2
-	DISPLAY="${DISPLAY:-:0}" XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}" setsid nohup sh -c "$exec_line" >/dev/null 2>&1 &
-	info "สั่งเปิด kiosk ใหม่แล้ว"
+	# ใช้สคริปต์ร่วม (ส่งตัวแปร session ให้ Chromium ครบ ไม่งั้นเสียงกับไมค์ใช้ไม่ได้)
+	sh "$DEST/board-setup/restart-kiosk.sh" || info "เปิด kiosk ใหม่ไม่สำเร็จ ให้รีบูตแทน"
 }
 
 # ---------- ถอนการติดตั้ง ----------

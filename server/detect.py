@@ -19,17 +19,28 @@ _net = None
 _lock = threading.Lock()
 
 
+_import_lock = threading.Lock()
+error = ""  # เหตุผลที่ใช้ OpenCV ไม่ได้ (ว่าง = ใช้ได้หรือยังไม่เคยลอง)
+
+
 def available():
-    """โหลด OpenCV ตอนเรียกครั้งแรก (import ช้าบนบอร์ด จึงไม่โหลดตอนเปิดเซิร์ฟเวอร์)"""
-    global cv2, np, _tried
-    if not _tried:
-        _tried = True
-        try:
-            import cv2 as _cv2
-            import numpy as _np
-            cv2, np = _cv2, _np
-        except ImportError:
-            pass
+    """โหลด OpenCV ตอนเรียกครั้งแรก (import ช้าบนบอร์ด จึงไม่โหลดตอนเปิดเซิร์ฟเวอร์)
+
+    ต้องล็อกไว้จนโหลดเสร็จ: ถ้าหลายเธรดเรียกพร้อมกันตอนที่ import ยังไม่จบ เธรดหลังต้องรอ
+    ไม่ใช่ตอบ "ไม่มี" ทันที (เคยเป็นบั๊ก ทำให้ขึ้นว่ายังไม่ได้ติดตั้งทั้งที่ติดตั้งแล้ว)
+    """
+    global cv2, np, _tried, error
+    with _import_lock:
+        if not _tried:
+            try:
+                import cv2 as _cv2
+                import numpy as _np
+                cv2, np = _cv2, _np
+            except ModuleNotFoundError as e:
+                error = f"ยังไม่ได้ติดตั้ง python3-opencv (ไม่พบโมดูล {e.name}) ติดตั้งด้วย sudo apt install python3-opencv"
+            except Exception as e:  # ติดตั้งแล้วแต่โหลดไม่ขึ้น เช่น ไลบรารีไม่เข้ากัน
+                error = f"โหลด OpenCV ไม่ได้: {e}"
+            _tried = True
     return cv2 is not None
 
 

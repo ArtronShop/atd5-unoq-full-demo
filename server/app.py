@@ -86,7 +86,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(wireless.bt_devices())
         if path == "/api/camera/status":
             return self._json({"error": camera.error, "running": camera.proc is not None,
-                               "detect": detect.available()})
+                               "detect": detect.available(), "detect_error": detect.error})
         if path == "/api/camera/detect":
             return self._detect_stream()
         if path == "/api/system/stats":
@@ -148,7 +148,7 @@ class Handler(BaseHTTPRequestHandler):
     def _detect_stream(self):
         """SSE: ส่งผลตรวจจับวัตถุจากภาพล่าสุดของกล้อง (ตรวจเฟรมที่ใหม่ที่สุดเท่านั้น เฟรมเก่าทิ้ง)"""
         if not detect.available():
-            return self._json({"error": "ยังไม่ได้ติดตั้ง python3-opencv (sudo apt install python3-opencv)"}, 503)
+            return self._json({"error": detect.error}, 503)
         if not camera.acquire():
             camera.release()
             return self._json({"error": camera.error}, 503)

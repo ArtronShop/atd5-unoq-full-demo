@@ -63,9 +63,9 @@
 		// EventSource ไม่บอกข้อความของ HTTP 503 จึงถามสถานะเอง
 		es.onerror = async () => {
 			if (!es || es.readyState !== EventSource.CLOSED) return;
-			const s = await api<{ detect: boolean; error: string }>('/api/camera/status');
+			const s = await api<{ detect: boolean; error: string; detect_error: string }>('/api/camera/status');
 			setDetect(false);
-			detectError = s.detect ? s.error || 'ตรวจจับหยุดทำงาน' : 'ยังไม่ได้ติดตั้ง python3-opencv บนบอร์ด';
+			detectError = s.detect ? s.error || 'ตรวจจับหยุดทำงาน' : s.detect_error || 'ตรวจจับไม่ได้';
 		};
 	}
 

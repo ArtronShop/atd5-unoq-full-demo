@@ -20,6 +20,8 @@ html, body {
   height: 100%;
   margin: 0;
   overflow: hidden;
+  /* ปิดการปัดขอบจอเพื่อย้อนหน้า/รีเฟรชของ Chromium (แอปนี้เป็น kiosk ไม่ควรออกจากหน้าด้วยการปัด) */
+  overscroll-behavior: none;
   background: var(--bg);
   color: var(--text);
   font-family: 'Prompt', 'Noto Sans Thai', system-ui, sans-serif;

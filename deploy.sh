@@ -19,5 +19,5 @@ adb push mcu/. "$DEST/mcu/"
 adb shell "mkdir -p $DEST/board-setup"
 adb push board-setup/. "$DEST/board-setup/"
 adb push run.sh stop.sh "$DEST/"
-adb shell "chmod +x $DEST/run.sh $DEST/stop.sh"
+adb shell "chmod +x $DEST/run.sh $DEST/stop.sh $DEST/board-setup/*.sh"  # adb push ทำให้สิทธิ์ execute หาย
 echo "ส่งขึ้นบอร์ดแล้วที่ $DEST"
